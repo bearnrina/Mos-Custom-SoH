@@ -215,6 +215,136 @@ u8 gItemSlots[] = {
     SLOT_TRADE_ADULT, SLOT_TRADE_ADULT,
 };
 
+s32 Inventory_EquipmentStacksEnabled(void) {
+    return !IS_RANDO && !IS_BOSS_RUSH;
+}
+
+u16 Inventory_EquipmentStackMask(u8 item) {
+    switch (item) {
+        case ITEM_SHIELD_DEKU:
+            return OWNED_EQUIP_FLAG(EQUIP_TYPE_SHIELD, EQUIP_INV_SHIELD_DEKU);
+        case ITEM_SHIELD_HYLIAN:
+            return OWNED_EQUIP_FLAG(EQUIP_TYPE_SHIELD, EQUIP_INV_SHIELD_HYLIAN);
+        case ITEM_TUNIC_GORON:
+            return OWNED_EQUIP_FLAG(EQUIP_TYPE_TUNIC, EQUIP_INV_TUNIC_GORON);
+        case ITEM_TUNIC_ZORA:
+            return OWNED_EQUIP_FLAG(EQUIP_TYPE_TUNIC, EQUIP_INV_TUNIC_ZORA);
+        default:
+            return 0;
+    }
+}
+
+u16 Inventory_GetEquipmentCount(const SaveContext* save, u8 item) {
+    const EquipmentCountsSaveData* counts = &save->ship.equipmentCounts;
+    switch (item) {
+        case ITEM_SHIELD_DEKU:
+            return counts->dekuShield;
+        case ITEM_SHIELD_HYLIAN:
+            return counts->hylianShield;
+        case ITEM_TUNIC_GORON:
+            return counts->goronTunic;
+        case ITEM_TUNIC_ZORA:
+            return counts->zoraTunic;
+        default:
+            return 0;
+    }
+}
+
+void Inventory_SetEquipmentCount(SaveContext* save, u8 item, u16 count) {
+    EquipmentCountsSaveData* counts = &save->ship.equipmentCounts;
+    switch (item) {
+        case ITEM_SHIELD_DEKU:
+            counts->dekuShield = count;
+            break;
+        case ITEM_SHIELD_HYLIAN:
+            counts->hylianShield = count;
+            break;
+        case ITEM_TUNIC_GORON:
+            counts->goronTunic = count;
+            break;
+        case ITEM_TUNIC_ZORA:
+            counts->zoraTunic = count;
+            break;
+        default:
+            return;
+    }
+
+    const u16 mask = Inventory_EquipmentStackMask(item);
+    if (count != 0) {
+        save->inventory.equipment |= mask;
+    } else {
+        save->inventory.equipment &= ~mask;
+    }
+}
+
+void Inventory_InitEquipmentCounts(SaveContext* save) {
+    const u16 equipment = save->inventory.equipment;
+    Inventory_SetEquipmentCount(save, ITEM_SHIELD_DEKU, (equipment & Inventory_EquipmentStackMask(ITEM_SHIELD_DEKU)) != 0);
+    Inventory_SetEquipmentCount(save, ITEM_SHIELD_HYLIAN, (equipment & Inventory_EquipmentStackMask(ITEM_SHIELD_HYLIAN)) != 0);
+    Inventory_SetEquipmentCount(save, ITEM_TUNIC_GORON, (equipment & Inventory_EquipmentStackMask(ITEM_TUNIC_GORON)) != 0);
+    Inventory_SetEquipmentCount(save, ITEM_TUNIC_ZORA, (equipment & Inventory_EquipmentStackMask(ITEM_TUNIC_ZORA)) != 0);
+}
+
+void Inventory_EditEquipmentCount(PlayState* play, u8 item, u16 count) {
+    if (!Inventory_EquipmentStackMask(item)) return;
+    Inventory_SetEquipmentCount(&gSaveContext, item, count);
+    if (count != 0) return;
+
+    const s16 type = item <= ITEM_SHIELD_HYLIAN ? EQUIP_TYPE_SHIELD : EQUIP_TYPE_TUNIC;
+    const u16 value = item - (type == EQUIP_TYPE_SHIELD ? ITEM_SHIELD_DEKU : ITEM_TUNIC_KOKIRI) + 1;
+    ItemEquips* selections[] = { &gSaveContext.equips, &gSaveContext.childEquips, &gSaveContext.adultEquips };
+    for (s32 i = 0; i < ARRAY_COUNT(selections); ++i) {
+        ItemEquips* equips = selections[i];
+        if ((equips->equipment & gEquipMasks[type]) == value << gEquipShifts[type]) {
+            equips->equipment &= gEquipNegMasks[type];
+            if (type == EQUIP_TYPE_TUNIC) {
+                equips->equipment |= EQUIP_VALUE_TUNIC_KOKIRI << gEquipShifts[type];
+            }
+        }
+        for (s32 button = 1; button < ARRAY_COUNT(equips->buttonItems); ++button) {
+            if (equips->buttonItems[button] == item) {
+                equips->buttonItems[button] = ITEM_NONE;
+                equips->cButtonSlots[button - 1] = SLOT_NONE;
+            }
+        }
+    }
+    if (play && GET_PLAYER(play)) {
+        GameInteractor_ExecuteOnEquipmentDelete(type, value);
+        Player_SetEquipmentData(play, GET_PLAYER(play));
+    }
+}
+
+void Inventory_ToggleEquipmentOwned(PlayState* play, s16 equipment, u8 index) {
+    if ((equipment == EQUIP_TYPE_SHIELD && index <= EQUIP_INV_SHIELD_HYLIAN) ||
+        (equipment == EQUIP_TYPE_TUNIC && index >= EQUIP_INV_TUNIC_GORON && index <= EQUIP_INV_TUNIC_ZORA)) {
+        const u8 item = (equipment == EQUIP_TYPE_SHIELD ? ITEM_SHIELD_DEKU : ITEM_TUNIC_KOKIRI) + index;
+        Inventory_EditEquipmentCount(play, item, (gSaveContext.inventory.equipment & Inventory_EquipmentStackMask(item)) ? 0 : 1);
+        return;
+    }
+    gSaveContext.inventory.equipment ^= OWNED_EQUIP_FLAG_ALT(equipment, index);
+}
+
+s32 Inventory_TryAddEquipmentCopy(SaveContext* save, u8 item) {
+    const u16 count = Inventory_GetEquipmentCount(save, item);
+    if (Inventory_EquipmentStackMask(item) == 0 || count == 0xFFFF) {
+        return false;
+    }
+    Inventory_SetEquipmentCount(save, item, count + 1);
+    return true;
+}
+
+s32 Inventory_CanAddEquipmentCopy(u8 item) {
+    return !Inventory_EquipmentStacksEnabled() || Inventory_EquipmentStackMask(item) == 0 ||
+           Inventory_GetEquipmentCount(&gSaveContext, item) < 0xFFFF;
+}
+
+s32 Inventory_CanBuyEquipmentCopy(u8 item) {
+    if (Inventory_EquipmentStacksEnabled()) {
+        return Inventory_GetEquipmentCount(&gSaveContext, item) < 9;
+    }
+    return !(gSaveContext.inventory.equipment & Inventory_EquipmentStackMask(item));
+}
+
 void Inventory_ChangeEquipment(s16 equipment, u16 value) {
     gSaveContext.equips.equipment &= gEquipNegMasks[equipment];
     gSaveContext.equips.equipment |= value << gEquipShifts[equipment];
@@ -234,7 +364,16 @@ u8 Inventory_DeleteEquipment(PlayState* play, s16 equipment) {
         equipValue >>= gEquipShifts[equipment];
 
         gSaveContext.equips.equipment &= gEquipNegMasks[equipment];
-        gSaveContext.inventory.equipment ^= OWNED_EQUIP_FLAG(equipment, equipValue - 1);
+        const u16 mask = OWNED_EQUIP_FLAG(equipment, equipValue - 1);
+        const u8 item = (equipment == EQUIP_TYPE_SHIELD ? ITEM_SHIELD_DEKU : ITEM_TUNIC_KOKIRI) + equipValue - 1;
+        if ((equipment == EQUIP_TYPE_SHIELD || equipment == EQUIP_TYPE_TUNIC) &&
+            Inventory_EquipmentStackMask(item) == mask) {
+            const u16 count = Inventory_GetEquipmentCount(&gSaveContext, item);
+            Inventory_SetEquipmentCount(&gSaveContext, item,
+                                        Inventory_EquipmentStacksEnabled() && count > 0 ? count - 1 : 0);
+        } else {
+            gSaveContext.inventory.equipment ^= mask;
+        }
 
         if (equipment == EQUIP_TYPE_TUNIC) {
             gSaveContext.equips.equipment |= EQUIP_VALUE_TUNIC_KOKIRI << (EQUIP_TYPE_TUNIC * 4);

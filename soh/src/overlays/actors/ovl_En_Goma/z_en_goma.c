@@ -432,7 +432,8 @@ void EnGoma_Dead(EnGoma* this, PlayState* play) {
         Audio_PlaySfxGeneral(NA_SE_EN_EXTINCT, &this->actor.projectedPos, 4, &gSfxDefaultFreqAndVolScale,
                              &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
         Actor_Kill(&this->actor);
-        Item_DropCollectibleRandom(play, NULL, &this->actor.world.pos, 0x30);
+        Item_DropCollectibleRandom(play, NULL, &this->actor.world.pos, 0x30,
+                                           ITEM_DROP_SOURCE_ENEMY_RECOVERY_ONLY);
     }
     this->visualState = 2;
 }

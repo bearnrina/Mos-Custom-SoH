@@ -2022,7 +2022,7 @@ void EnZf_UpdateDamage(EnZf* this, PlayState* play) {
                         dropParams = 0xE0;
                     }
 
-                    Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, dropParams);
+                    Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, dropParams, ITEM_DROP_SOURCE_ENEMY);
                     Enemy_StartFinishingBlow(play, &this->actor);
                 } else {
                     if ((D_80B4A1B4 != -1) && ((this->actor.colChkInfo.health + this->actor.colChkInfo.damage) >= 4) &&

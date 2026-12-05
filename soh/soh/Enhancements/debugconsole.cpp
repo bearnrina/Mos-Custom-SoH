@@ -31,6 +31,8 @@ extern "C" {
 extern PlayState* gPlayState;
 }
 
+#include "soh/Enhancements/MoDebugMode.h"
+
 #define CMD_REGISTER Ship::Context::GetRawInstance()->GetConsole()->AddCommand
 // TODO: Commands should be using the output passed in.
 #define ERROR_MESSAGE                                                                    \
@@ -1774,6 +1776,22 @@ void DebugConsole_Init(void) {
                      { "starting_region", Ship::ArgumentType::NUMBER, true },
                      { "ChildDay|ChildNight|AdultDay|AdultNight", Ship::ArgumentType::TEXT, true },
                  } });
+
+    // The reset command backs the ordinary port reset shortcut and controller action.
+    for (auto& [name, entry] : Ship::Context::GetRawInstance()->GetConsole()->GetCommands()) {
+        if (name == "reset") {
+            continue;
+        }
+        entry.Handler = [handler = std::move(entry.Handler)](auto console, auto args, std::string* output) {
+            if (MoFraudProtectionEnabled()) {
+                if (output) {
+                    *output = "Unavailable while Fraud Protection is enabled.";
+                }
+                return 1;
+            }
+            return handler(std::move(console), std::move(args), output);
+        };
+    }
 
     Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
 }

@@ -824,7 +824,10 @@ typedef struct {
     /*        */ char* mapSegmentName[2]; // Tracks the map segment texture by OTR sig name
     /*        */ u8 mapPalettesPulse[40][32]; // Used to have unique pointers per map pulse color for the shader backend. 40 for map pulse timer x2
     // #endregion
-} InterfaceContext; // size = 0x270
+    s32 shopRupeesRemaining;
+    s16 shopRupeesTarget;
+    u8 shopRupeesFile;
+} InterfaceContext;
 
 typedef struct {
     /* 0x00 */ void* loadedRamAddr;
@@ -1608,6 +1611,14 @@ typedef struct FileChooseContext {
     uint8_t randomizerIndex;
     int16_t randomizerUIAlpha;
     uint16_t randomizerArrowOffset;
+    u8 localShuffleActive;
+    u8 localShuffleSlot;
+    u8 localShuffleRow;
+    u8 localShuffleConfirmAction;
+    u8 localShuffleConfirmYes;
+    u8 localShuffleMasterQuest;
+    u64 localShuffleToken;
+    NewGameConfigSaveData localShuffleConfig;
 } FileChooseContext; // size = 0x1CAE0
 
 // Macros for `EntranceInfo.field`

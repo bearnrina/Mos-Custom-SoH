@@ -484,7 +484,7 @@ void EnBili_Die(EnBili* this, PlayState* play) {
             return;
         }
         this->actor.draw = NULL;
-        Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0x50);
+        Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0x50, ITEM_DROP_SOURCE_ENEMY);
     }
 
     if (this->timer != 0) {

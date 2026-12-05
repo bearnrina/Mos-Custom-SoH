@@ -1,3 +1,5 @@
+#include "soh/Enhancements/MoDebugMode.h"
+#include "soh/Enhancements/randomizer/GoronKeyRingsShop.h"
 #include "global.h"
 #include "message_data_static.h"
 #include "vt.h"
@@ -90,14 +92,18 @@ s32 sCharTexSize;
 s32 sCharTexScale;
 
 Color_RGB8 sOcarinaNoteABtnEnv;
-Color_RGB8 sOcarinaNoteCBtnEnv;
 Color_RGB8 sOcarinaNoteABtnPrim;
-Color_RGB8 sOcarinaNoteCBtnPrim;
 
-Color_RGB8 sOcarinaNoteCUpBtnPrim;
-Color_RGB8 sOcarinaNoteCLeftBtnPrim;
-Color_RGB8 sOcarinaNoteCRightBtnPrim;
-Color_RGB8 sOcarinaNoteCDownBtnPrim;
+static const Color_RGB8 sOcarinaNoteVanillaCPrimColors[] = {
+    { 255, 255, 50 },
+    { 255, 255, 180 },
+};
+static const Color_RGB8 sOcarinaNoteVanillaCEnvColors[] = {
+    { 10, 10, 10 },
+    { 110, 110, 50 },
+};
+static Color_RGB8 sOcarinaNoteVanillaCPrim;
+static Color_RGB8 sOcarinaNoteVanillaCEnv;
 
 void Message_ResetOcarinaNoteState(void) {
     R_OCARINA_NOTES_YPOS(0) = 189;
@@ -111,32 +117,12 @@ void Message_ResetOcarinaNoteState(void) {
             sOcarinaNotesAlphaValues[6] = sOcarinaNotesAlphaValues[7] = sOcarinaNotesAlphaValues[8] = 0;
     sOcarinaNoteABtnPrim = (Color_RGB8){ 80, 150, 255 };
     sOcarinaNoteABtnEnv = (Color_RGB8){ 10, 10, 10 };
-    sOcarinaNoteCBtnPrim = (Color_RGB8){ 255, 255, 50 };
-    sOcarinaNoteCBtnEnv = (Color_RGB8){ 10, 10, 10 };
+    sOcarinaNoteVanillaCPrim = sOcarinaNoteVanillaCPrimColors[0];
+    sOcarinaNoteVanillaCEnv = sOcarinaNoteVanillaCEnvColors[0];
     if (CVarGetInteger(CVAR_COSMETIC("HUD.AButton.Changed"), 0)) {
         sOcarinaNoteABtnPrim = CVarGetColor24(CVAR_COSMETIC("HUD.AButton.Value"), sOcarinaNoteABtnPrim);
     } else if (CVarGetInteger(CVAR_COSMETIC("DefaultColorScheme"), COLORSCHEME_N64) == COLORSCHEME_GAMECUBE) {
         sOcarinaNoteABtnPrim = (Color_RGB8){ 80, 255, 150 };
-    }
-    if (CVarGetInteger(CVAR_COSMETIC("HUD.CButtons.Changed"), 0)) {
-        sOcarinaNoteCBtnPrim = CVarGetColor24(CVAR_COSMETIC("HUD.CButtons.Value"), sOcarinaNoteCBtnPrim);
-    }
-
-    sOcarinaNoteCUpBtnPrim = sOcarinaNoteCBtnPrim;
-    sOcarinaNoteCDownBtnPrim = sOcarinaNoteCBtnPrim;
-    sOcarinaNoteCLeftBtnPrim = sOcarinaNoteCBtnPrim;
-    sOcarinaNoteCRightBtnPrim = sOcarinaNoteCBtnPrim;
-    if (CVarGetInteger(CVAR_COSMETIC("HUD.CUpButton.Changed"), 0)) {
-        sOcarinaNoteCUpBtnPrim = CVarGetColor24(CVAR_COSMETIC("HUD.CUpButton.Value"), sOcarinaNoteCUpBtnPrim);
-    }
-    if (CVarGetInteger(CVAR_COSMETIC("HUD.CDownButton.Changed"), 0)) {
-        sOcarinaNoteCDownBtnPrim = CVarGetColor24(CVAR_COSMETIC("HUD.CDownButton.Value"), sOcarinaNoteCDownBtnPrim);
-    }
-    if (CVarGetInteger(CVAR_COSMETIC("HUD.CLeftButton.Changed"), 0)) {
-        sOcarinaNoteCLeftBtnPrim = CVarGetColor24(CVAR_COSMETIC("HUD.CLeftButton.Value"), sOcarinaNoteCLeftBtnPrim);
-    }
-    if (CVarGetInteger(CVAR_COSMETIC("HUD.CRightButton.Changed"), 0)) {
-        sOcarinaNoteCRightBtnPrim = CVarGetColor24(CVAR_COSMETIC("HUD.CRightButton.Value"), sOcarinaNoteCRightBtnPrim);
     }
 }
 
@@ -204,6 +190,7 @@ void Message_HandleChoiceSelection(PlayState* play, u8 numChoices) {
     MessageContext* msgCtx = &play->msgCtx;
     Input* input = &play->state.input[0];
     bool dpad = CVarGetInteger(CVAR_SETTING("DpadInText"), 0);
+    const u8 lastChoice = msgCtx->textId == TEXT_GORON_SPARE_MENU_DISABLED ? 1 : numChoices;
 
     if ((input->rel.stick_y >= 30 && !sAnalogStickHeld) || (dpad && CHECK_BTN_ALL(input->press.button, BTN_DUP))) {
         sAnalogStickHeld = true;
@@ -218,8 +205,8 @@ void Message_HandleChoiceSelection(PlayState* play, u8 numChoices) {
                (dpad && CHECK_BTN_ALL(input->press.button, BTN_DDOWN))) {
         sAnalogStickHeld = true;
         msgCtx->choiceIndex++;
-        if (msgCtx->choiceIndex > numChoices) {
-            msgCtx->choiceIndex = numChoices;
+        if (msgCtx->choiceIndex > lastChoice) {
+            msgCtx->choiceIndex = lastChoice;
         } else {
             Audio_PlaySfxGeneral(NA_SE_SY_CURSOR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                                  &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
@@ -565,6 +552,9 @@ void Message_SetTextColor(MessageContext* msgCtx, u16 colorParameter) {
                 msgCtx->textColorB = 50;
             }
             break;
+        case 8: // Dimmed choice color (message color parameter 0x48).
+            msgCtx->textColorR = msgCtx->textColorG = msgCtx->textColorB = 145;
+            return;
         case MSGCOL_BLACK:
             msgCtx->textColorR = msgCtx->textColorG = msgCtx->textColorB = 0;
             break;
@@ -580,37 +570,25 @@ void Message_SetTextColor(MessageContext* msgCtx, u16 colorParameter) {
     Cosmetics_MaybeSetTextColor(msgCtx, colorParameter);
 }
 
-void Message_DrawTextboxIcon(PlayState* play, Gfx** p, s16 x, s16 y) {
-    // SoH [Cosmetics] The following Color_RGB8 were originally static
-    Color_RGB8 sIconPrimColors[2] = {
-        { 0, 80, 200 },
-        { 50, 130, 255 },
-    };
-    Color_RGB8 sIconEnvColors[2] = {
-        { 0, 0, 0 },
-        { 0, 130, 255 },
-    };
-    if (CVarGetInteger(CVAR_COSMETIC("HUD.AButton.Changed"), 0)) {
-        Color_RGB8 color = CVarGetColor24(CVAR_COSMETIC("HUD.AButton.Value"), (Color_RGB8){ 50, 130, 255 });
-        sIconPrimColors[0].r = color.r - 50;
-        sIconPrimColors[0].g = color.g - 50;
-        sIconPrimColors[0].b = color.b - 50;
-        sIconPrimColors[1] = color;
-        sIconEnvColors[1] = color;
-    } else if (CVarGetInteger(CVAR_COSMETIC("DefaultColorScheme"), COLORSCHEME_N64) == COLORSCHEME_GAMECUBE) {
-        sIconPrimColors[0] = (Color_RGB8){ 0, 200, 80 };
-        sIconPrimColors[1] = (Color_RGB8){ 50, 255, 130 };
-        sIconEnvColors[1] = (Color_RGB8){ 50, 255, 130 };
-    }
+static void Message_StepTextboxIconColor(Color_RGB8* color, Color_RGB8 target, s16 timer) {
+    color->r += (target.r - color->r) / timer;
+    color->g += (target.g - color->g) / timer;
+    color->b += (target.b - color->b) / timer;
+}
+
+static void Message_DrawTextboxIcon(PlayState* play, Gfx** p, s16 x, s16 y) {
+    static const Color_RGB8 sIconPrimColors[] = { { 0, 80, 200 }, { 50, 130, 255 } };
+    static const Color_RGB8 sIconEnvColors[] = { { 0, 0, 0 }, { 0, 130, 255 } };
     static Color_RGB8 sIconPrim = { 0, 80, 200 };
+    static Color_RGB8 sIconEnv = { 0, 0, 0 };
+    const bool gameCube =
+        CVarGetInteger(CVAR_COSMETIC("DefaultColorScheme"), COLORSCHEME_N64) == COLORSCHEME_GAMECUBE;
+
     static s16 sIconFlashTimer = 12;
     static s16 sIconFlashColorIdx = 0;
-    static Color_RGB8 sIconEnv = { 0, 0, 0 };
     MessageContext* msgCtx = &play->msgCtx;
     Font* font = &msgCtx->font;
     Gfx* gfx = *p;
-    Color_RGB8 prim;
-    Color_RGB8 env;
     u8* iconTexture = font->iconBuf;
     gSPInvalidateTexCache(gfx++, iconTexture);
 
@@ -618,57 +596,23 @@ void Message_DrawTextboxIcon(PlayState* play, Gfx** p, s16 x, s16 y) {
         return;
     }
 
-    prim.r = (ABS(sIconPrim.r - sIconPrimColors[sIconFlashColorIdx].r)) / sIconFlashTimer;
-    prim.g = (ABS(sIconPrim.g - sIconPrimColors[sIconFlashColorIdx].g)) / sIconFlashTimer;
-    prim.b = (ABS(sIconPrim.b - sIconPrimColors[sIconFlashColorIdx].b)) / sIconFlashTimer;
+    Message_StepTextboxIconColor(&sIconPrim, sIconPrimColors[sIconFlashColorIdx], sIconFlashTimer);
+    Message_StepTextboxIconColor(&sIconEnv, sIconEnvColors[sIconFlashColorIdx], sIconFlashTimer);
 
-    if (sIconPrim.r >= sIconPrimColors[sIconFlashColorIdx].r) {
-        sIconPrim.r -= prim.r;
-    } else {
-        sIconPrim.r += prim.r;
-    }
-
-    if (sIconPrim.g >= sIconPrimColors[sIconFlashColorIdx].g) {
-        sIconPrim.g -= prim.g;
-    } else {
-        sIconPrim.g += prim.g;
-    }
-
-    if (sIconPrim.b >= sIconPrimColors[sIconFlashColorIdx].b) {
-        sIconPrim.b -= prim.b;
-    } else {
-        sIconPrim.b += prim.b;
-    }
-
-    env.r = (ABS(sIconEnv.r - sIconEnvColors[sIconFlashColorIdx].r)) / sIconFlashTimer;
-    env.g = (ABS(sIconEnv.g - sIconEnvColors[sIconFlashColorIdx].g)) / sIconFlashTimer;
-    env.b = (ABS(sIconEnv.b - sIconEnvColors[sIconFlashColorIdx].b)) / sIconFlashTimer;
-
-    if (sIconEnv.r >= sIconEnvColors[sIconFlashColorIdx].r) {
-        sIconEnv.r -= env.r;
-    } else {
-        sIconEnv.r += env.r;
-    }
-
-    if (sIconEnv.g >= sIconEnvColors[sIconFlashColorIdx].g) {
-        sIconEnv.g -= env.g;
-    } else {
-        sIconEnv.g += env.g;
-    }
-
-    if (sIconEnv.b >= sIconEnvColors[sIconFlashColorIdx].b) {
-        sIconEnv.b -= env.b;
-    } else {
-        sIconEnv.b += env.b;
-    }
-
-    sIconFlashTimer--;
-
-    if (sIconFlashTimer == 0) {
-        sIconPrim = sIconPrimColors[sIconFlashColorIdx];
-        sIconEnv = sIconEnvColors[sIconFlashColorIdx];
+    // The step reaches its target exactly when the remaining timer is one.
+    if (--sIconFlashTimer == 0) {
         sIconFlashTimer = 12;
         sIconFlashColorIdx ^= 1;
+    }
+
+    Color_RGB8 prim = sIconPrim;
+    Color_RGB8 env = sIconEnv;
+    if (gameCube) {
+        // The original GameCube palette swaps green and blue at both endpoints.
+        prim.g = sIconPrim.b;
+        prim.b = sIconPrim.g;
+        env.g = sIconEnv.b;
+        env.b = sIconEnv.g;
     }
 
     gDPPipeSync(gfx++);
@@ -676,8 +620,8 @@ void Message_DrawTextboxIcon(PlayState* play, Gfx** p, s16 x, s16 y) {
     gDPSetCombineLERP(gfx++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE,
                       ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
 
-    gDPSetPrimColor(gfx++, 0, 0, sIconPrim.r, sIconPrim.g, sIconPrim.b, 255);
-    gDPSetEnvColor(gfx++, sIconEnv.r, sIconEnv.g, sIconEnv.b, 255);
+    gDPSetPrimColor(gfx++, 0, 0, prim.r, prim.g, prim.b, 255);
+    gDPSetEnvColor(gfx++, env.r, env.g, env.b, 255);
 
     gDPLoadTextureBlock_4b(gfx++, iconTexture, G_IM_FMT_I, FONT_CHAR_TEX_WIDTH, FONT_CHAR_TEX_HEIGHT, 0,
                            G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
@@ -3189,91 +3133,6 @@ void Message_DrawMain(PlayState* play, Gfx** p) {
         sOcarinaNoteAEnvColors[1] = (Color_RGB8){ 50, 255, 50 };
     }
 
-    Color_RGB8 sOcarinaNoteCPrimColors[2] = {
-        { 255, 255, 50 },
-        { 255, 255, 180 },
-    };
-    Color_RGB8 sOcarinaNoteCEnvColors[2] = {
-        { 10, 10, 10 },
-        { 110, 110, 50 },
-    };
-    if (CVarGetInteger(CVAR_COSMETIC("HUD.CButtons.Changed"), 0)) {
-        Color_RGB8 color = CVarGetColor24(CVAR_COSMETIC("HUD.CButtons.Value"), (Color_RGB8){ 100, 200, 255 });
-        sOcarinaNoteCPrimColors[0] = color;
-        sOcarinaNoteCPrimColors[1] = color;
-        sOcarinaNoteCEnvColors[1].r = (color.r / 255.0f) * 95;
-        sOcarinaNoteCEnvColors[1].g = (color.g / 255.0f) * 95;
-        sOcarinaNoteCEnvColors[1].b = (color.b / 255.0f) * 95;
-    }
-
-    Color_RGB8 sOcarinaNoteCUpPrimColors[2] = {
-        { 255, 255, 50 },
-        { 255, 255, 180 },
-    };
-    Color_RGB8 sOcarinaNoteCUpEnvColors[2] = {
-        { 10, 10, 10 },
-        { 110, 110, 50 },
-    };
-    if (CVarGetInteger(CVAR_COSMETIC("HUD.CUpButton.Changed"), 0)) {
-        Color_RGB8 color = CVarGetColor24(CVAR_COSMETIC("HUD.CUpButton.Value"), (Color_RGB8){ 100, 200, 255 });
-        sOcarinaNoteCUpPrimColors[0] = color;
-        sOcarinaNoteCUpPrimColors[1] = color;
-        sOcarinaNoteCUpEnvColors[1].r = (color.r / 255.0f) * 95;
-        sOcarinaNoteCUpEnvColors[1].g = (color.g / 255.0f) * 95;
-        sOcarinaNoteCUpEnvColors[1].b = (color.b / 255.0f) * 95;
-    }
-
-    Color_RGB8 sOcarinaNoteCDownPrimColors[2] = {
-        { 255, 255, 50 },
-        { 255, 255, 180 },
-    };
-    Color_RGB8 sOcarinaNoteCDownEnvColors[2] = {
-        { 10, 10, 10 },
-        { 110, 110, 50 },
-    };
-    if (CVarGetInteger(CVAR_COSMETIC("HUD.CDownButton.Changed"), 0)) {
-        Color_RGB8 color = CVarGetColor24(CVAR_COSMETIC("HUD.CDownButton.Value"), (Color_RGB8){ 100, 200, 255 });
-        sOcarinaNoteCDownPrimColors[0] = color;
-        sOcarinaNoteCDownPrimColors[1] = color;
-        sOcarinaNoteCDownEnvColors[1].r = (color.r / 255.0f) * 95;
-        sOcarinaNoteCDownEnvColors[1].g = (color.g / 255.0f) * 95;
-        sOcarinaNoteCDownEnvColors[1].b = (color.b / 255.0f) * 95;
-    }
-
-    Color_RGB8 sOcarinaNoteCLeftPrimColors[2] = {
-        { 255, 255, 50 },
-        { 255, 255, 180 },
-    };
-    Color_RGB8 sOcarinaNoteCLeftEnvColors[2] = {
-        { 10, 10, 10 },
-        { 110, 110, 50 },
-    };
-    if (CVarGetInteger(CVAR_COSMETIC("HUD.CLeftButton.Changed"), 0)) {
-        Color_RGB8 color = CVarGetColor24(CVAR_COSMETIC("HUD.CLeftButton.Value"), (Color_RGB8){ 100, 200, 255 });
-        sOcarinaNoteCLeftPrimColors[0] = color;
-        sOcarinaNoteCLeftPrimColors[1] = color;
-        sOcarinaNoteCLeftEnvColors[1].r = (color.r / 255.0f) * 95;
-        sOcarinaNoteCLeftEnvColors[1].g = (color.g / 255.0f) * 95;
-        sOcarinaNoteCLeftEnvColors[1].b = (color.b / 255.0f) * 95;
-    }
-
-    Color_RGB8 sOcarinaNoteCRightPrimColors[2] = {
-        { 255, 255, 50 },
-        { 255, 255, 180 },
-    };
-    Color_RGB8 sOcarinaNoteCRightEnvColors[2] = {
-        { 10, 10, 10 },
-        { 110, 110, 50 },
-    };
-    if (CVarGetInteger(CVAR_COSMETIC("HUD.CRightButton.Changed"), 0)) {
-        Color_RGB8 color = CVarGetColor24(CVAR_COSMETIC("HUD.CRightButton.Value"), (Color_RGB8){ 100, 200, 255 });
-        sOcarinaNoteCRightPrimColors[0] = color;
-        sOcarinaNoteCRightPrimColors[1] = color;
-        sOcarinaNoteCRightEnvColors[1].r = (color.r / 255.0f) * 95;
-        sOcarinaNoteCRightEnvColors[1].g = (color.g / 255.0f) * 95;
-        sOcarinaNoteCRightEnvColors[1].b = (color.b / 255.0f) * 95;
-    }
-
     static s16 sOcarinaNoteFlashTimer = 12;
     static s16 sOcarinaNoteFlashColorIdx = 1;
     static s16 sOcarinaSongFanfares[] = {
@@ -3532,29 +3391,17 @@ void Message_DrawMain(PlayState* play, Gfx** p) {
             case MSGMODE_OCARINA_CORRECT_PLAYBACK:
             case MSGMODE_SONG_PLAYBACK_SUCCESS:
             case MSGMODE_SCARECROW_RECORDING_DONE:
+                FLASH_NOTE_COLORS(sOcarinaNoteVanillaCPrim, sOcarinaNoteVanillaCPrimColors)
+                FLASH_NOTE_COLORS(sOcarinaNoteVanillaCEnv, sOcarinaNoteVanillaCEnvColors)
                 FLASH_NOTE_COLORS(sOcarinaNoteABtnPrim, sOcarinaNoteAPrimColors)
                 FLASH_NOTE_COLORS(sOcarinaNoteABtnEnv, sOcarinaNoteAEnvColors)
-                FLASH_NOTE_COLORS(sOcarinaNoteCBtnPrim, sOcarinaNoteCPrimColors)
-                FLASH_NOTE_COLORS(sOcarinaNoteCBtnEnv, sOcarinaNoteCEnvColors)
-                FLASH_NOTE_COLORS(sOcarinaNoteCUpBtnPrim, sOcarinaNoteCUpPrimColors)
-                FLASH_NOTE_COLORS(sOcarinaNoteCBtnEnv, sOcarinaNoteCUpEnvColors)
-                FLASH_NOTE_COLORS(sOcarinaNoteCDownBtnPrim, sOcarinaNoteCDownPrimColors)
-                FLASH_NOTE_COLORS(sOcarinaNoteCBtnEnv, sOcarinaNoteCDownEnvColors)
-                FLASH_NOTE_COLORS(sOcarinaNoteCLeftBtnPrim, sOcarinaNoteCLeftPrimColors)
-                FLASH_NOTE_COLORS(sOcarinaNoteCBtnEnv, sOcarinaNoteCLeftEnvColors)
-                FLASH_NOTE_COLORS(sOcarinaNoteCRightBtnPrim, sOcarinaNoteCRightPrimColors)
-                FLASH_NOTE_COLORS(sOcarinaNoteCBtnEnv, sOcarinaNoteCRightEnvColors)
 
                 sOcarinaNoteFlashTimer--;
                 if (sOcarinaNoteFlashTimer == 0) {
+                    sOcarinaNoteVanillaCPrim = sOcarinaNoteVanillaCPrimColors[sOcarinaNoteFlashColorIdx];
+                    sOcarinaNoteVanillaCEnv = sOcarinaNoteVanillaCEnvColors[sOcarinaNoteFlashColorIdx];
                     sOcarinaNoteABtnPrim = sOcarinaNoteAPrimColors[sOcarinaNoteFlashColorIdx];
                     sOcarinaNoteABtnEnv = sOcarinaNoteAEnvColors[sOcarinaNoteFlashColorIdx];
-                    sOcarinaNoteCBtnPrim = sOcarinaNoteCPrimColors[sOcarinaNoteFlashColorIdx];
-                    sOcarinaNoteCBtnEnv = sOcarinaNoteCEnvColors[sOcarinaNoteFlashColorIdx];
-                    sOcarinaNoteCUpBtnPrim = sOcarinaNoteCUpPrimColors[sOcarinaNoteFlashColorIdx];
-                    sOcarinaNoteCDownBtnPrim = sOcarinaNoteCDownPrimColors[sOcarinaNoteFlashColorIdx];
-                    sOcarinaNoteCLeftBtnPrim = sOcarinaNoteCLeftPrimColors[sOcarinaNoteFlashColorIdx];
-                    sOcarinaNoteCRightBtnPrim = sOcarinaNoteCRightPrimColors[sOcarinaNoteFlashColorIdx];
                     sOcarinaNoteFlashTimer = 3;
                     sOcarinaNoteFlashColorIdx ^= 1;
                 }
@@ -4259,28 +4106,15 @@ void Message_DrawMain(PlayState* play, Gfx** p) {
 
                     gDPPipeSync(gfx++);
 
-                    // Since I don't know what exactly these Env vars are used for, I elected keep their usage
-                    // consistent with the note played, rather than having AEnv be used for whatever note A happens to
-                    // play at the moment and CEnv for everything else, even with custom controls enabled.
                     if (sOcarinaButtonIndexBuf[i] == OCARINA_BTN_A) {
                         gDPSetPrimColor(gfx++, 0, 0, sOcarinaNoteABtnPrim.r, sOcarinaNoteABtnPrim.g,
                                         sOcarinaNoteABtnPrim.b, sOcarinaNotesAlphaValues[i]);
                         gDPSetEnvColor(gfx++, sOcarinaNoteABtnEnv.r, sOcarinaNoteABtnEnv.g, sOcarinaNoteABtnEnv.b, 0);
                     } else {
-                        if (sOcarinaButtonIndexBuf[i] == OCARINA_BTN_C_UP) {
-                            gDPSetPrimColor(gfx++, 0, 0, sOcarinaNoteCUpBtnPrim.r, sOcarinaNoteCUpBtnPrim.g,
-                                            sOcarinaNoteCUpBtnPrim.b, sOcarinaNotesAlphaValues[i]);
-                        } else if (sOcarinaButtonIndexBuf[i] == OCARINA_BTN_C_LEFT) {
-                            gDPSetPrimColor(gfx++, 0, 0, sOcarinaNoteCLeftBtnPrim.r, sOcarinaNoteCLeftBtnPrim.g,
-                                            sOcarinaNoteCLeftBtnPrim.b, sOcarinaNotesAlphaValues[i]);
-                        } else if (sOcarinaButtonIndexBuf[i] == OCARINA_BTN_C_RIGHT) {
-                            gDPSetPrimColor(gfx++, 0, 0, sOcarinaNoteCRightBtnPrim.r, sOcarinaNoteCRightBtnPrim.g,
-                                            sOcarinaNoteCRightBtnPrim.b, sOcarinaNotesAlphaValues[i]);
-                        } else if (sOcarinaButtonIndexBuf[i] == OCARINA_BTN_C_DOWN) {
-                            gDPSetPrimColor(gfx++, 0, 0, sOcarinaNoteCDownBtnPrim.r, sOcarinaNoteCDownBtnPrim.g,
-                                            sOcarinaNoteCDownBtnPrim.b, sOcarinaNotesAlphaValues[i]);
-                        }
-                        gDPSetEnvColor(gfx++, sOcarinaNoteCBtnEnv.r, sOcarinaNoteCBtnEnv.g, sOcarinaNoteCBtnEnv.b, 0);
+                        gDPSetPrimColor(gfx++, 0, 0, sOcarinaNoteVanillaCPrim.r, sOcarinaNoteVanillaCPrim.g,
+                                        sOcarinaNoteVanillaCPrim.b, sOcarinaNotesAlphaValues[i]);
+                        gDPSetEnvColor(gfx++, sOcarinaNoteVanillaCEnv.r, sOcarinaNoteVanillaCEnv.g, sOcarinaNoteVanillaCEnv.b, 0);
+
                     }
 
                     gDPLoadTextureBlock(gfx++, sOcarinaNoteTextures[sOcarinaButtonIndexBuf[i]], G_IM_FMT_IA,
@@ -4304,7 +4138,7 @@ void Message_DrawMain(PlayState* play, Gfx** p) {
  * the last value being saved in a static variable.
  */
 void Message_DrawDebugVariableChanged(s16* var, GraphicsContext* gfxCtx) {
-    if (!CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0)) {
+    if (!MoDebugModeEnabled()) {
         return;
     }
 

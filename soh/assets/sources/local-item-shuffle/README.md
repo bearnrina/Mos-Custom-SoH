@@ -1,11 +1,11 @@
-# Local Item Shuffle subtitle
+# Local Shuffle Mode subtitle
 
-`LocalItemShuffleSubtitle.png` is the original transparent artwork generated from the user-approved title-screen mockup. It contains only the gold `LOCAL ITEM SHUFFLE` wordmark.
+`LocalItemShuffleSubtitle.png` is the transparent gold `LOCAL SHUFFLE MODE` wordmark. H39 edited the previous wordmark with the built-in image generator and aligned the result to the original artwork bounds. The filenames and archive paths retain their historical names.
 
 The production resource is `soh/assets/custom/objects/object_mag/gTitleLocalItemShuffleSubtitleTex`:
 
 - Texture resource version 1, RGBA32, `TEX_FLAG_LOAD_AS_RAW`.
-- Original dimensions: 2172 x 724 pixels. Pixels and alpha are preserved without resampling.
+- Canvas dimensions: 2172 x 724 pixels. The HD resource stores the PNG pixels and alpha in RGBA order.
 - Logical tile: 128 x 32, with horizontal byte scale 2172/128 and vertical pixel scale 724/32.
 - File-select rendering uses a 128 x 43 rectangle to retain the original artwork aspect ratio.
 
@@ -17,6 +17,6 @@ The normal `GenerateSohOtr` build target packs these resources into `soh.o2r`. T
 
 Tool: built-in image generator. Reference: the user-approved quest-logo mockup.
 
-Final prompt:
+Original artwork prompt (before H39):
 
 > Extract ONLY the gold LOCAL ITEM SHUFFLE lettering from this approved game title mockup, preserving its exact font, letters, gold metallic highlights, black outline and shadow. Remove the sky, panel, all Zelda logos, sword, shield, footer, arrows, and every other element. Output a genuinely transparent PNG containing only the single line of text LOCAL ITEM SHUFFLE. This is a production game subtitle texture. Tight horizontal framing, as little transparent padding as possible, no second line, no added icon, no redesign. The lettering should be identical to the reference. Prefer a wide canvas with the wordmark filling almost its entire width. Clean antialiased edges and readable gold serif letters.

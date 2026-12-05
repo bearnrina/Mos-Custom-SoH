@@ -112,7 +112,8 @@ void ObjKibako2_SpawnCollectible(ObjKibako2* this, PlayState* play) {
     collectibleFlagTemp = this->collectibleFlag;
     itemDropped = this->dyna.actor.home.rot.x;
     if (GameInteractor_Should(VB_CRATE_DROP_ITEM, itemDropped >= 0 && itemDropped < 0x1A, this)) {
-        Item_DropCollectible(play, &this->dyna.actor.world.pos, itemDropped | (collectibleFlagTemp << 8));
+        Item_DropCollectibleFromOrdinarySource(play, &this->dyna.actor.world.pos, itemDropped | (collectibleFlagTemp << 8),
+                                               ITEM_DROP_SOURCE_CONTAINER);
     }
 }
 

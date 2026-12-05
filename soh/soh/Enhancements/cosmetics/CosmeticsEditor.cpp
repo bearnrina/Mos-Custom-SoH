@@ -499,6 +499,7 @@ int hue = 0;
 void CosmeticsUpdateTick() {
     int index = 0;
     float rainbowSpeed = CVarGetFloat(CVAR_COSMETIC("RainbowSpeed"), 0.6f);
+    const bool rainbowSync = CVarGetInteger(CVAR_COSMETIC("RainbowSync"), 0) != 0;
     for (auto& [id, cosmeticOption] : cosmeticOptions) {
         if (cosmeticOption.supportsRainbow && CVarGetInteger(cosmeticOption.rainbowCvar, 0)) {
             double frequency = 2 * M_PI / (360 * rainbowSpeed);
@@ -517,7 +518,7 @@ void CosmeticsUpdateTick() {
         // If we don't want the rainbow color on items to be synced, offset the index for each item in the loop.
         // Technically this would work if you replaced "60" with 1 but the hue would be so close it's
         // indistinguishable, 60 gives us a big enough gap to notice the difference.
-        if (!CVarGetInteger(CVAR_COSMETIC("RainbowSync"), 0)) {
+        if (!rainbowSync) {
             index += static_cast<int>(60 * rainbowSpeed);
         }
     }

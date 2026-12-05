@@ -2,8 +2,6 @@
 
 **Mo's Custom SoH v0.3.0 Beta — Local Shuffle Edition**
 
-> This page documents the qualified v0.3.0 Beta. The Windows download and matching production source are pending publication. Existing downloads remain on the releases page.
-
 A custom Windows x64 build of [Ship of Harkinian](https://www.shipofharkinian.com), the PC port of *The Legend of Zelda: Ocarina of Time*. Mo's Custom SoH adds gameplay, equipment, economy, control and interface options while keeping the familiar game and its native modes. This independent fan build uses Ackbar Delta 9.2.3 and later inherited Shipwright development.
 
 ## Links
@@ -145,7 +143,7 @@ Supply your own supported copy of *The Legend of Zelda: Ocarina of Time* or a co
 
 ## Installing and running
 
-1. Once published, download `Mos-Custom-SoH-v0.3.0-Beta-Windows-x64.zip` from the release page. Compare the ZIP's SHA-256 with the posted checksum when verifying the download.
+1. Download `Mos-Custom-SoH-v0.3.0-Beta-Windows-x64.zip` from the release page. Compare the ZIP's SHA-256 with the posted checksum when verifying the download.
 2. Extract the entire ZIP to a writable folder and run `soh.exe` from the extracted copy. Keep its `soh.o2r`, `assets`, controller database and supplied directories together.
 3. Supply your own compatible `oot.o2r` or `oot-mq.o2r` beside the executable, or use the first-run prompts to extract a supported ROM you own. The `assets` folder contains extraction descriptions.
 4. Configure display, audio and input, then select a quest. Apply a preset if desired.
@@ -177,7 +175,7 @@ The original Ship of Harkinian keyboard defaults are a useful starting point:
 
 ## Source and development
 
-Mo's Custom SoH builds on [Shipwright](https://github.com/HarbourMasters/Shipwright), [libultraship](https://github.com/Kenix3/libultraship/) and the *Ocarina of Time* decompilation project. The prepared release source includes the customized libultraship and matching Torch trees. Keep the paired trees for reproduction. [Building](docs/BUILDING.md) and [Dependencies](docs/DEPENDENCIES.md) describe the tested Windows toolchain and cached inputs.
+Mo's Custom SoH builds on [Shipwright](https://github.com/HarbourMasters/Shipwright), [libultraship](https://github.com/Kenix3/libultraship/) and the *Ocarina of Time* decompilation project. The release source includes the customized libultraship and matching Torch trees. Keep the paired trees for reproduction. [Building](docs/BUILDING.md) and [Dependencies](docs/DEPENDENCIES.md) describe the tested Windows toolchain and cached inputs.
 
 The Windows ZIP passed a fresh-folder test. A separate Windows x64 Release build compiled, linked and launched from the prepared source with verified local dependencies. A fully independent fresh-machine dependency bootstrap remains unverified. The owner completed 24 acceptance checks spanning setup, presentation, controls, presets and natural gameplay. Historical save evidence covers representative files and layouts. See the [changelog](CHANGELOG.md) for changes since the original public beta.
 
@@ -201,7 +199,7 @@ The Windows ZIP passed a fresh-folder test. A separate Windows x64 Release build
 - **Mag0riA** — [Alternate Rupees](https://gamebanana.com/mods/694120).
 - **Neirn and VioLink** — [MM Jump Flips](https://gamebanana.com/mods/688588).
 
-The project includes its generated Shuffle subtitle artwork. The artwork and generation notes are under `soh/assets/sources/local-item-shuffle/` in the source tree. See [upstream credits](docs/CREDITS.md) and the notices included with the qualified package. Optional mods remain the work of their respective creators.
+The project includes its generated Shuffle subtitle artwork. The artwork and generation notes are under `soh/assets/sources/local-item-shuffle/` in the source tree. See [upstream credits](docs/CREDITS.md) and [retained notices](notices/). Optional mods remain the work of their respective creators.
 
 ## Planned features
 

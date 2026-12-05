@@ -306,13 +306,20 @@ void GameInteractor::RawAction::GiveOrTakeShield(int32_t shield) {
                 break;
         }
 
-        gSaveContext.inventory.equipment &= ~(gBitFlags[shield - ITEM_SHIELD_DEKU] << gEquipShifts[EQUIP_TYPE_SHIELD]);
+        if (Inventory_EquipmentStackMask(shield)) {
+            const u16 count = Inventory_GetEquipmentCount(&gSaveContext, shield);
+            const u16 remaining = Inventory_EquipmentStacksEnabled() && count > 0 ? count - 1 : 0;
+            Inventory_EditEquipmentCount(gPlayState, shield, remaining);
+        } else {
+            gSaveContext.inventory.equipment &= ~(gBitFlags[shield - ITEM_SHIELD_DEKU] << gEquipShifts[EQUIP_TYPE_SHIELD]);
+        }
 
         if (player->currentShield == shieldToCheck) {
             player->currentShield = PLAYER_SHIELD_NONE;
             Inventory_ChangeEquipment(EQUIP_TYPE_SHIELD, EQUIP_VALUE_SHIELD_NONE);
         }
     } else {
+        if (!Inventory_CanAddEquipmentCopy(shield)) return;
         Item_Give(gPlayState, shield);
         if (player->currentShield == PLAYER_SHIELD_NONE) {
             if (LINK_IS_CHILD && shield == ITEM_SHIELD_DEKU) {

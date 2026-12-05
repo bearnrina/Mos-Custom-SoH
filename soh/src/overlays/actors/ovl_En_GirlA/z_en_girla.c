@@ -4,6 +4,8 @@
  * Description: Shop Items
  */
 
+#include "soh/Enhancements/NewGameConfig.h"
+#include "soh/Enhancements/randomizer/ProgressionInsurance.h"
 #include "z_en_girla.h"
 #include "vt.h"
 
@@ -620,6 +622,19 @@ s32 EnGirlA_TryChangeShopItem(EnGirlA* this) {
     return false;
 }
 
+static s32 EnGirlA_LoadShelfObject(ObjectContext* bank, s32 objectId) {
+    if (objectId <= OBJECT_INVALID || objectId >= OBJECT_ID_MAX) return -1;
+    const s32 resident = Object_GetIndex(bank, objectId);
+    if (resident >= 0) return resident;
+    if (bank->num >= OBJECT_EXCHANGE_BANK_MAX) return -1;
+
+    const uintptr_t begin = (uintptr_t)bank->status[bank->num].segment;
+    const uintptr_t end = (uintptr_t)bank->spaceEnd;
+    const size_t size = gObjectTable[objectId].vromEnd - gObjectTable[objectId].vromStart;
+    if (begin >= end || size >= end - begin) return -1;
+    return Object_Spawn(bank, objectId);
+}
+
 void EnGirlA_InitItem(EnGirlA* this, PlayState* play) {
     s16 params = this->actor.params;
 
@@ -643,7 +658,7 @@ void EnGirlA_InitItem(EnGirlA* this, PlayState* play) {
           BombchuBag_HasBag() ||
           Flags_GetRandomizerInf(RAND_INF_OBTAINED_SHOP_SKELETON_KEY) ||
           Flags_GetRandomizerInf(RAND_INF_FISHING_POLE_FOUND) ||
-          CVarGetInteger(CVAR_ENHANCEMENT("KeyRingsInGoronShop"), 0) || CUR_UPG_VALUE(UPG_WALLET) >= 3)) ||
+          NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("KeyRingsInGoronShop")) || CUR_UPG_VALUE(UPG_WALLET) >= 3)) ||
         (IS_RANDO && !Randomizer_GetSettingValue(RSK_SHOPSANITY) == RO_SHOPSANITY_OFF)) {
         s16 objectId = shopItemEntries[params].objID;
 
@@ -655,12 +670,7 @@ void EnGirlA_InitItem(EnGirlA* this, PlayState* play) {
             objectId = getItemEntry.objectId;
         }
 
-        this->requiredObjectSlot = Object_GetIndex(&play->objectCtx, objectId);
-
-        // If the object isn't normally spawned by the shop scene, then spawn it now
-        if (this->requiredObjectSlot < 0) {
-            this->requiredObjectSlot = Object_Spawn(&play->objectCtx, objectId);
-        }
+        this->requiredObjectSlot = EnGirlA_LoadShelfObject(&play->objectCtx, objectId);
     }
     // #endregion
     else {
@@ -681,6 +691,18 @@ void EnGirlA_InitItem(EnGirlA* this, PlayState* play) {
 }
 
 void EnGirlA_Init(Actor* thisx, PlayState* play) {
+    if (INSURANCE_SHELF_IS_OFFER(thisx->params)) {
+        EnGirlA* this = (EnGirlA*)thisx;
+        const u8 step = thisx->params - INSURANCE_SHELF_PARAM_BASE;
+        const GetItemEntry entry = ProgressionInsurance_GetShopEntry(step);
+        this->requiredObjectSlot = EnGirlA_LoadShelfObject(&play->objectCtx, entry.objectId);
+        if (this->requiredObjectSlot < 0) {
+            Actor_Kill(thisx);
+            return;
+        }
+        this->actionFunc2 = EnGirlA_WaitForObject;
+        return;
+    }
     // #region [Randomizer] [Enhancment]
     if (IS_RANDO || CVarGetInteger(CVAR_ENHANCEMENT("BetterBombchuShopping"), 0)) {
         EnGirlA* this = (EnGirlA*)thisx;
@@ -729,7 +751,8 @@ s32 EnGirlA_CanBuy_Bombs(PlayState* play, EnGirlA* this) {
 }
 
 static s32 EnGirlA_CanBuy_GoronKeyRing(PlayState* play, EnGirlA* this) {
-    if (IS_RANDO || GoronKeyRingsShop_GetStock() != this->actor.params) {
+    if (!NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("KeyRingsInGoronShop")) ||
+        GoronKeyRingsShop_GetStock() != this->actor.params) {
         return CANBUY_RESULT_CANT_GET_NOW;
     }
     if (gSaveContext.rupees < this->basePrice) {
@@ -750,7 +773,7 @@ static void EnGirlA_ItemGive_GoronKeyRing(PlayState* play, EnGirlA* this) {
 }
 
 static s32 EnGirlA_CanBuy_FishingPole(PlayState* play, EnGirlA* this) {
-    if (IS_RANDO || Flags_GetRandomizerInf(RAND_INF_FISHING_POLE_FOUND)) {
+    if (!FishingPoleShop_IsRequired() || Flags_GetRandomizerInf(RAND_INF_FISHING_POLE_FOUND)) {
         return CANBUY_RESULT_CANT_GET_NOW;
     }
     if (gSaveContext.rupees < this->basePrice) {
@@ -771,7 +794,8 @@ static void EnGirlA_ItemGive_FishingPole(PlayState* play, EnGirlA* this) {
 }
 
 static s32 EnGirlA_CanBuy_SkeletonKey(PlayState* play, EnGirlA* this) {
-    if (IS_RANDO || !LINK_IS_ADULT || CUR_UPG_VALUE(UPG_WALLET) < 3 ||
+    if (!NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("SkeletonKeyInKakarikoBazaar")) ||
+        !LINK_IS_ADULT || CUR_UPG_VALUE(UPG_WALLET) < 3 ||
         Flags_GetRandomizerInf(RAND_INF_OBTAINED_SHOP_SKELETON_KEY)) {
         return CANBUY_RESULT_CANT_GET_NOW;
     }
@@ -793,7 +817,8 @@ static void EnGirlA_ItemGive_SkeletonKey(PlayState* play, EnGirlA* this) {
 }
 
 static s32 EnGirlA_CanBuy_TycoonWallet(PlayState* play, EnGirlA* this) {
-    if (CUR_UPG_VALUE(UPG_WALLET) >= 3 || CUR_UPG_VALUE(UPG_WALLET) < 2) {
+    if (!NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("TycoonWalletInMarketBazaar")) ||
+        CUR_UPG_VALUE(UPG_WALLET) >= 3 || CUR_UPG_VALUE(UPG_WALLET) < 2) {
         return CANBUY_RESULT_CANT_GET_NOW;
     }
     if (gSaveContext.rupees < this->basePrice) {
@@ -814,7 +839,7 @@ static void EnGirlA_ItemGive_TycoonWallet(PlayState* play, EnGirlA* this) {
 }
 
 static s32 EnGirlA_CanBuy_BombchuBag(PlayState* play, EnGirlA* this) {
-    if (BombchuBag_HasBag()) {
+    if (!BombchuBag_IsEnabled() || BombchuBag_HasBag()) {
         return CANBUY_RESULT_CANT_GET_NOW;
     }
     if (gSaveContext.rupees < this->basePrice) {
@@ -836,7 +861,8 @@ static void EnGirlA_ItemGive_BombchuBag(PlayState* play, EnGirlA* this) {
 }
 
 static s32 EnGirlA_CanBuy_RocsFeather(PlayState* play, EnGirlA* this) {
-    if (Flags_GetRandomizerInf(RAND_INF_OBTAINED_ROCS_FEATHER)) {
+    if (!NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("RocsFeatherInKokiriShop")) ||
+        Flags_GetRandomizerInf(RAND_INF_OBTAINED_ROCS_FEATHER)) {
         return CANBUY_RESULT_CANT_GET_NOW;
     }
     if (gSaveContext.rupees < this->basePrice) {
@@ -964,7 +990,7 @@ s32 EnGirlA_CanBuy_HylianShield(PlayState* play, EnGirlA* this) {
     if (GameInteractor_Should(VB_CAN_BUY_SHOP_SHIELD_OR_TUNIC, false, &canBuy, RAND_INF_HAS_FOUND_HYLIAN_SHIELD)) {
         return canBuy;
     }
-    if (CHECK_OWNED_EQUIP_ALT(EQUIP_TYPE_SHIELD, EQUIP_INV_SHIELD_HYLIAN)) {
+    if (!Inventory_CanBuyEquipmentCopy(ITEM_SHIELD_HYLIAN)) {
         return CANBUY_RESULT_CANT_GET_NOW;
     }
     if (gSaveContext.rupees < this->basePrice) {
@@ -981,7 +1007,7 @@ s32 EnGirlA_CanBuy_DekuShield(PlayState* play, EnGirlA* this) {
     if (GameInteractor_Should(VB_CAN_BUY_SHOP_SHIELD_OR_TUNIC, false, &canBuy, RAND_INF_HAS_FOUND_DEKU_SHIELD)) {
         return canBuy;
     }
-    if (CHECK_OWNED_EQUIP_ALT(EQUIP_TYPE_SHIELD, EQUIP_INV_SHIELD_DEKU)) {
+    if (!Inventory_CanBuyEquipmentCopy(ITEM_SHIELD_DEKU)) {
         return CANBUY_RESULT_CANT_GET_NOW;
     }
     if (gSaveContext.rupees < this->basePrice) {
@@ -1001,7 +1027,7 @@ s32 EnGirlA_CanBuy_GoronTunic(PlayState* play, EnGirlA* this) {
     if (LINK_AGE_IN_YEARS == YEARS_CHILD && !IS_RANDO) {
         return CANBUY_RESULT_CANT_GET_NOW;
     }
-    if (CHECK_OWNED_EQUIP_ALT(EQUIP_TYPE_TUNIC, EQUIP_INV_TUNIC_GORON)) {
+    if (!Inventory_CanBuyEquipmentCopy(ITEM_TUNIC_GORON)) {
         return CANBUY_RESULT_CANT_GET_NOW;
     }
     if (gSaveContext.rupees < this->basePrice) {
@@ -1021,7 +1047,7 @@ s32 EnGirlA_CanBuy_ZoraTunic(PlayState* play, EnGirlA* this) {
     if (LINK_AGE_IN_YEARS == YEARS_CHILD && !IS_RANDO) {
         return CANBUY_RESULT_CANT_GET_NOW;
     }
-    if (CHECK_OWNED_EQUIP_ALT(EQUIP_TYPE_TUNIC, EQUIP_INV_TUNIC_ZORA)) {
+    if (!Inventory_CanBuyEquipmentCopy(ITEM_TUNIC_ZORA)) {
         return CANBUY_RESULT_CANT_GET_NOW;
     }
     if (gSaveContext.rupees < this->basePrice) {
@@ -1073,7 +1099,8 @@ s32 EnGirlA_CanBuy_Unk20(PlayState* play, EnGirlA* this) {
 
 s32 EnGirlA_CanBuy_Bombchus(PlayState* play, EnGirlA* this) {
     s32 canBuy;
-    if (BombchuBag_IsEnabled() && AMMO(ITEM_BOMBCHU) >= BombchuBag_GetCapacity()) {
+    if (!BombchuBag_CanAcquireAmmo(ITEM_BOMBCHU) ||
+        (BombchuBag_IsEnabled() && AMMO(ITEM_BOMBCHU) >= BombchuBag_GetCapacity())) {
         return CANBUY_RESULT_CANT_GET_NOW;
     }
     if (GameInteractor_Should(VB_CAN_BUY_BOMBCHUS, false, &canBuy)) {
@@ -1375,17 +1402,18 @@ void EnGirlA_ItemGive_Randomizer(PlayState* play, EnGirlA* this) {
     Rupees_ChangeBy(-this->basePrice);
 }
 
+u16 EnGirlA_GetFanfarePrice(EnGirlA* this) {
+    if (this->actor.params == SI_HYLIAN_SHIELD && Flags_GetInfTable(INFTABLE_SHOWED_ZELDAS_LETTER_TO_GATE_GUARD)) {
+        return this->basePrice - sShieldDiscounts[(s32)Rand_ZeroFloat(7.9f)];
+    }
+    return this->basePrice;
+}
+
 void EnGirlA_BuyEvent_ShieldDiscount(PlayState* play, EnGirlA* this) {
     GetItemEntry entry = ItemTable_Retrieve(this->getItemId);
     gSaveContext.ship.pendingSale = entry.itemId;
     gSaveContext.ship.pendingSaleMod = entry.modIndex;
-    if (this->actor.params == SI_HYLIAN_SHIELD) {
-        if (Flags_GetInfTable(INFTABLE_SHOWED_ZELDAS_LETTER_TO_GATE_GUARD)) {
-            Rupees_ChangeBy(-(this->basePrice - sShieldDiscounts[(s32)Rand_ZeroFloat(7.9f)]));
-            return;
-        }
-    }
-    Rupees_ChangeBy(-this->basePrice);
+    Rupees_ChangeBy(-EnGirlA_GetFanfarePrice(this));
 }
 
 void EnGirlA_BuyEvent_GoronTunic(PlayState* play, EnGirlA* this) {
@@ -1448,6 +1476,7 @@ void EnGirlA_Noop(EnGirlA* this, PlayState* play) {
 }
 
 void EnGirlA_SetItemDescription(PlayState* play, EnGirlA* this) {
+    if (INSURANCE_SHELF_IS_OFFER(this->actor.params)) return;
     ShopItemEntry* tmp = &shopItemEntries[this->actor.params];
     s32 params = this->actor.params;
     s32 maskId;
@@ -1508,12 +1537,14 @@ void EnGirlA_SetItemOutOfStock(PlayState* play, EnGirlA* this) {
         this->actor.params == SI_RANDOMIZED_ITEM || this->actor.params == SI_ROCS_FEATHER ||
         this->actor.params == SI_BOMBCHU_BAG || this->actor.params == SI_TYCOON_WALLET ||
         this->actor.params == SI_SKELETON_KEY || this->actor.params == SI_FISHING_POLE ||
+        INSURANCE_SHELF_IS_OFFER(this->actor.params) ||
         GoronKeyRingsShop_GetIndex(this->actor.params) >= 0) {
         this->actor.textId = 0xBD;
     }
 }
 
 void EnGirlA_UpdateStockedItem(PlayState* play, EnGirlA* this) {
+    if (INSURANCE_SHELF_IS_OFFER(this->actor.params)) return;
     // #region [Randomizer] [Enhancment]
     if (IS_RANDO || CVarGetInteger(CVAR_ENHANCEMENT("BetterBombchuShopping"), 0)) {
         ShopItemEntry* itemEntry;
@@ -1564,6 +1595,25 @@ s32 EnGirlA_TrySetMaskItemDescription(EnGirlA* this, PlayState* play) {
 
 void EnGirlA_WaitForObject(EnGirlA* this, PlayState* play) {
     s16 params = this->actor.params;
+    if (INSURANCE_SHELF_IS_OFFER(params)) {
+        if (!Object_IsLoaded(&play->objectCtx, this->requiredObjectSlot)) return;
+        const u8 step = params - INSURANCE_SHELF_PARAM_BASE;
+        this->actor.objBankIndex = this->requiredObjectSlot;
+        this->actor.flags &= ~(ACTOR_FLAG_ATTENTION_ENABLED | ACTOR_FLAG_UPDATE_CULLING_DISABLED);
+        this->actor.textId = INSURANCE_SHELF_DESC_BASE + step;
+        this->itemBuyPromptTextId = INSURANCE_SHELF_PROMPT_BASE + step;
+        this->basePrice = ProgressionInsurance_GetPrice(step);
+        this->isInvisible = false;
+        this->isInitialized = true;
+        this->actor.draw = EnGirlA_Draw;
+        this->setOutOfStockFunc = EnGirlA_SetItemOutOfStock;
+        this->updateStockedItemFunc = EnGirlA_UpdateStockedItem;
+        this->yRotationInit = this->actor.shape.rot.y;
+        this->actor.floorHeight = this->actor.home.pos.y;
+        EnGirlA_SetupAction(this, EnGirlA_Noop);
+        this->actionFunc2 = EnGirlA_Update2;
+        return;
+    }
     ShopItemEntry* itemEntry = &shopItemEntries[params];
 
     if (Object_IsLoaded(&play->objectCtx, this->requiredObjectSlot)) {
@@ -1748,6 +1798,10 @@ void EnGirlA_Draw(Actor* thisx, PlayState* play) {
         this->hiliteFunc(thisx, play, 0);
     }
 
+    if (INSURANCE_SHELF_IS_OFFER(this->actor.params)) {
+        GetItemEntry_Draw(play, ProgressionInsurance_GetShopEntry(this->actor.params - INSURANCE_SHELF_PARAM_BASE));
+        return;
+    }
     if (GoronKeyRingsShop_GetIndex(this->actor.params) >= 0) {
         GetItemEntry_Draw(play, GoronKeyRingsShop_GetItemEntry(this->actor.params));
         return;

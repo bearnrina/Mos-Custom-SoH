@@ -138,6 +138,9 @@ class Fast3dGui : public Ship::Gui {
      */
     void LoadTextureFromResource(const std::string& name, std::shared_ptr<Ship::GuiTexture> texture);
 
+    using GameImageOverlay = void (*)(ImVec2 origin, ImVec2 size, float aspectRatio);
+    void SetGameImageOverlay(GameImageOverlay overlay) { mGameImageOverlay = overlay; }
+
     void RefreshImGuiGamepads() override;
 
   protected:
@@ -163,6 +166,8 @@ class Fast3dGui : public Ship::Gui {
     GuiWindowInitData mImpl;                 ///< Backend-specific window/context handles passed to Init().
 
   private:
+    GameImageOverlay mGameImageOverlay = nullptr;
+
     /** @brief Applies any pending resolution or MSAA changes to the render target. */
     void ApplyResolutionChanges();
 

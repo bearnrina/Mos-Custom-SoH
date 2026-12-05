@@ -1,4 +1,5 @@
 #include "global.h"
+#include "soh/Enhancements/MoDebugMode.h"
 
 void FrameAdvance_Init(FrameAdvanceContext* frameAdvCtx) {
     frameAdvCtx->timer = 0;
@@ -14,6 +15,11 @@ void FrameAdvance_Init(FrameAdvanceContext* frameAdvCtx) {
  * This function returns true when frame advance is not active (game will run normally)
  */
 s32 FrameAdvance_Update(FrameAdvanceContext* frameAdvCtx, Input* input) {
+    if (MoFraudProtectionEnabled()) {
+        FrameAdvance_Init(frameAdvCtx);
+        CVarClear(CVAR_DEVELOPER_TOOLS("FrameAdvanceTick"));
+        return true;
+    }
     if (CHECK_BTN_ALL(input->cur.button, BTN_R) && CHECK_BTN_ALL(input->press.button, BTN_DDOWN)) {
         frameAdvCtx->enabled = !frameAdvCtx->enabled;
     }

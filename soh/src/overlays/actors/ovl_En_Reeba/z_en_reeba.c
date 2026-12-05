@@ -8,6 +8,7 @@
 #include "z_en_reeba.h"
 #include "overlays/actors/ovl_En_Encount1/z_en_encount1.h"
 #include "vt.h"
+#include "soh/Enhancements/NewGameConfig.h"
 #include "objects/object_reeba/object_reeba.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 
@@ -101,10 +102,29 @@ static ColliderCylinderInit sCylinderInit = {
     { 20, 40, 0, { 0, 0, 0 } },
 };
 
+static s32 EnReeba_IsFieldReplacement(EnReeba* this, PlayState* play) {
+    return play->sceneNum == SCENE_HYRULE_FIELD &&
+           gSaveContext.ship.newGameConfig.enemyRulesVersion >= NEW_GAME_HYBRID_ENEMY_RULES_V68 &&
+           gSaveContext.ship.newGameConfig.enemyRulesVersion <= NEW_GAME_HYBRID_ENEMY_RULES_CURRENT &&
+           (this->actor.params == NEW_GAME_FIELD_LEEVER_PARAMS ||
+            (gSaveContext.ship.newGameConfig.enemyRulesVersion >= NEW_GAME_HYBRID_ENEMY_RULES_V70 &&
+             this->actor.params == NEW_GAME_FIELD_PURPLE_LEEVER_PARAMS));
+}
+
+static s32 EnReeba_CanBurrow(EnReeba* this, PlayState* play) {
+    Actor* actor = &this->actor;
+    if (EnReeba_IsFieldReplacement(this, play)) {
+        return (actor->bgCheckFlags & (BGCHECKFLAG_WALL | BGCHECKFLAG_WATER)) == 0 &&
+               fabsf(actor->world.pos.y - actor->floorHeight) <= 8.0f &&
+               FieldLeever_CanBurrow(play, &actor->world.pos, actor->floorPoly, actor->floorBgId, actor->floorHeight);
+    }
+    s32 type = SurfaceType_GetFloorType(&play->colCtx, actor->floorPoly, actor->floorBgId);
+    return type == FLOOR_TYPE_4 || type == FLOOR_TYPE_7;
+}
+
 void EnReeba_Init(Actor* thisx, PlayState* play) {
     s32 pad;
     EnReeba* this = (EnReeba*)thisx;
-    s32 surfaceType;
 
     this->actor.naviEnemyId = 0x47;
     this->actor.targetMode = 3;
@@ -116,7 +136,9 @@ void EnReeba_Init(Actor* thisx, PlayState* play) {
     this->actor.colChkInfo.health = 4;
     Collider_InitCylinder(play, &this->collider);
     Collider_SetCylinder(play, &this->collider, &this->actor, &sCylinderInit);
-    this->isBig = this->actor.params;
+    this->isBig = EnReeba_IsFieldReplacement(this, play)
+                      ? this->actor.params == NEW_GAME_FIELD_PURPLE_LEEVER_PARAMS
+                      : this->actor.params;
     this->scale = 0.04f;
 
     if (this->isBig) {
@@ -135,9 +157,7 @@ void EnReeba_Init(Actor* thisx, PlayState* play) {
     this->actor.colChkInfo.damageTable = &sDamageTable;
     Actor_UpdateBgCheckInfo(play, &this->actor, 35.0f, 60.0f, 60.0f, 0x1D);
 
-    surfaceType = SurfaceType_GetFloorType(&play->colCtx, this->actor.floorPoly, this->actor.floorBgId);
-
-    if ((surfaceType != 4) && (surfaceType != 7)) {
+    if (!EnReeba_CanBurrow(this, play)) {
         Actor_Kill(&this->actor);
         return;
     }
@@ -174,6 +194,9 @@ void EnReeba_SetupSurface(EnReeba* this, PlayState* play) {
     Animation_Change(&this->skelanime, &object_reeba_Anim_0001E4, 2.0f, 0.0f, frames, ANIMMODE_LOOP, -10.0f);
 
     playerSpeed = fabsf(player->linearVelocity);
+    if (EnReeba_IsFieldReplacement(this, play)) {
+        LUSLOG_INFO("Rules 68 Field Leever emerging");
+    }
     this->waitTimer = 20 - playerSpeed * 2;
     if (this->waitTimer < 0) {
         this->waitTimer = 2;
@@ -197,6 +220,11 @@ void EnReeba_SetupSurface(EnReeba* this, PlayState* play) {
 void EnReeba_Surface(EnReeba* this, PlayState* play) {
     Player* player = GET_PLAYER(play);
     f32 playerLinearVel;
+
+    if (EnReeba_IsFieldReplacement(this, play) && !EnReeba_CanBurrow(this, play)) {
+        this->actionfunc = EnReeba_SetupSink;
+        return;
+    }
 
     SkelAnime_Update(&this->skelanime);
 
@@ -245,7 +273,6 @@ void EnReeba_Surface(EnReeba* this, PlayState* play) {
 }
 
 void EnReeba_Move(EnReeba* this, PlayState* play) {
-    s32 surfaceType;
 
     SkelAnime_Update(&this->skelanime);
 
@@ -253,9 +280,7 @@ void EnReeba_Move(EnReeba* this, PlayState* play) {
         Math_ApproachF(&this->actor.shape.shadowScale, 12.0f, 3.0f, 1.0f);
     }
 
-    surfaceType = SurfaceType_GetFloorType(&play->colCtx, this->actor.floorPoly, this->actor.floorBgId);
-
-    if ((surfaceType != 4) && (surfaceType != 7)) {
+    if (!EnReeba_CanBurrow(this, play)) {
         this->actor.speedXZ = 0.0f;
         this->actionfunc = EnReeba_SetupSink;
     } else if ((this->moveTimer == 0) || (this->actor.xzDistToPlayer < 30.0f) ||
@@ -276,7 +301,6 @@ void EnReeba_MoveBig(EnReeba* this, PlayState* play) {
     f32 speed;
     s16 yawDiff;
     s16 yaw;
-    s32 surfaceType;
 
     SkelAnime_Update(&this->skelanime);
 
@@ -284,9 +308,7 @@ void EnReeba_MoveBig(EnReeba* this, PlayState* play) {
         Math_ApproachF(&this->actor.shape.shadowScale, 12.0f, 3.0f, 1.0f);
     }
 
-    surfaceType = SurfaceType_GetFloorType(&play->colCtx, this->actor.floorPoly, this->actor.floorBgId);
-
-    if (((surfaceType != 4) && (surfaceType != 7)) || (this->actor.xzDistToPlayer > 400.0f) ||
+    if (!EnReeba_CanBurrow(this, play) || (this->actor.xzDistToPlayer > 400.0f) ||
         (this->actor.bgCheckFlags & BGCHECKFLAG_WALL)) {
         this->actionfunc = EnReeba_SetupSink;
     } else {
@@ -328,6 +350,9 @@ void EnReeba_Recoiled(EnReeba* this, PlayState* play) {
 }
 
 void EnReeba_SetupSink(EnReeba* this, PlayState* play) {
+    if (EnReeba_IsFieldReplacement(this, play)) {
+        LUSLOG_INFO("Rules 68 Field Leever burrowing");
+    }
     this->stunType = 0;
     Audio_PlayActorSound2(&this->actor, NA_SE_EN_AKINDONUTS_HIDE);
     this->actor.flags |= ACTOR_FLAG_LOCK_ON_DISABLED;
@@ -372,6 +397,12 @@ void EnReeba_Damaged(EnReeba* this, PlayState* play) {
         if (this->isBig) {
             this->bigLeeverTimer = 30;
             this->actionfunc = EnReeba_SetupMoveBig;
+        } else if (EnReeba_IsFieldReplacement(this, play) && !LINK_IS_ADULT && IS_DAY &&
+                   NEW_GAME_USES_FIELD_POPULATION(gSaveContext.ship.newGameConfig.enemyRulesVersion)) {
+            // Child weapons need more than one hit. Resume the ordinary move
+            // state so a daylight Leever can be defeated before it burrows.
+            this->actor.speedXZ = 3.0f;
+            this->actionfunc = EnReeba_Move;
         } else {
             this->actionfunc = EnReeba_SetupSink;
         }
@@ -478,9 +509,9 @@ void EnReeba_Die(EnReeba* this, PlayState* play) {
             EffectSsDeadDb_Spawn(play, &pos, &velocity, &accel, 120, 0, 255, 255, 255, 255, 255, 0, 0, 1, 9, true);
 
             if (!this->isBig) {
-                Item_DropCollectibleRandom(play, &this->actor, &pos, 0xE0);
+                Item_DropCollectibleRandom(play, &this->actor, &pos, 0xE0, ITEM_DROP_SOURCE_ENEMY);
             } else {
-                Item_DropCollectibleRandom(play, &this->actor, &pos, 0xC0);
+                Item_DropCollectibleRandom(play, &this->actor, &pos, 0xC0, ITEM_DROP_SOURCE_ENEMY);
             }
 
             if (this->actor.parent != NULL) {
@@ -496,6 +527,10 @@ void EnReeba_Die(EnReeba* this, PlayState* play) {
                     osSyncPrintf("\n\n");
                 }
 
+                Actor_Kill(&this->actor);
+                GameInteractor_ExecuteOnEnemyDefeat(&this->actor);
+            } else if (EnReeba_IsFieldReplacement(this, play)) {
+                // Field ownership is recorded in the Stalchild spawner's two-slot table.
                 Actor_Kill(&this->actor);
                 GameInteractor_ExecuteOnEnemyDefeat(&this->actor);
             }

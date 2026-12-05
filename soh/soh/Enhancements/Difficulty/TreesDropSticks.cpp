@@ -5,31 +5,34 @@
 
 extern "C" {
 #include "functions.h"
-#include "src/overlays/actors/ovl_En_Wood02/z_en_wood02.h"
+#include "macros.h"
+#include "variables.h"
 }
-
-extern PlayState* gPlayState;
 
 static constexpr int32_t CVAR_TREES_DROP_STICKS_DEFAULT = 0;
 #define CVAR_TREES_DROP_STICKS_NAME CVAR_ENHANCEMENT("TreesDropSticks")
 #define CVAR_TREES_DROP_STICKS_VALUE CVarGetInteger(CVAR_TREES_DROP_STICKS_NAME, CVAR_TREES_DROP_STICKS_DEFAULT)
 
+static bool spawningTreeStick;
+
+extern "C" void TreeRollConsumableDrops_Spawn(PlayState* play, Vec3f* position) {
+    if (!CVAR_TREES_DROP_STICKS_VALUE || INV_CONTENT(ITEM_STICK) == ITEM_NONE) {
+        return;
+    }
+
+    const float roll = Rand_ZeroOne();
+    if (roll < 0.1f) {
+        spawningTreeStick = true;
+        Item_DropCollectibleFromOrdinarySource(play, position, ITEM00_STICK, ITEM_DROP_SOURCE_CONTAINER);
+        spawningTreeStick = false;
+    } else if (roll < 0.2f) {
+        Item_DropCollectibleFromOrdinarySource(play, position, ITEM00_NUTS, ITEM_DROP_SOURCE_CONTAINER);
+    }
+}
+
 static void RegisterTreesDropSticks() {
-    COND_VB_SHOULD(VB_TREE_DROP_COLLECTIBLE, CVAR_TREES_DROP_STICKS_VALUE, {
-        if (INV_CONTENT(ITEM_STICK) != ITEM_NONE) {
-            EnWood02* tree = va_arg(args, EnWood02*);
-            Vec3f dropsSpawnPt = tree->actor.world.pos;
-            dropsSpawnPt.y += 200.0f;
-
-            *should = false;
-            for (s32 numDrops = Rand_Next() % 4; numDrops > 0; numDrops--) {
-                Item_DropCollectible(gPlayState, &dropsSpawnPt, ITEM00_STICK);
-            }
-        }
-    });
-
     COND_VB_SHOULD(VB_PREVENT_ADULT_STICK, CVAR_TREES_DROP_STICKS_VALUE, {
-        if (INV_CONTENT(ITEM_STICK) != ITEM_NONE) {
+        if (spawningTreeStick) {
             *should = false;
         }
     });

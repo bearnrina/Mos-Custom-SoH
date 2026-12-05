@@ -1,0 +1,23 @@
+// Screened stock Torch Slug destinations for the Rules 41 Perching Keese contract.
+constexpr IndependentDestination rules41FlightDestinations[] = {
+    {"scenes/mq/HIDAN_scene/HIDAN_room_7", "scenes/mq/HIDAN_scene/HIDAN_room_7", 0x63ef99d9da5970aeULL, 9, 6, true, 2, 2},
+    {"scenes/mq/HIDAN_scene/HIDAN_room_7", "scenes/mq/HIDAN_scene/HIDAN_room_7", 0x63ef99d9da5970aeULL, 9, 6, true, 2, 3},
+    {"scenes/mq/HIDAN_scene/HIDAN_room_7", "scenes/mq/HIDAN_scene/HIDAN_room_7", 0x63ef99d9da5970aeULL, 9, 6, true, 3, 2},
+    {"scenes/mq/HIDAN_scene/HIDAN_room_7", "scenes/mq/HIDAN_scene/HIDAN_room_7", 0x63ef99d9da5970aeULL, 9, 6, true, 3, 3},
+    {"scenes/mq/jyasinzou_scene/jyasinzou_room_26", "scenes/mq/jyasinzou_scene/jyasinzou_room_26", 0x33f2d3153b7e599bULL, 9, 6, true, 2, 0},
+    {"scenes/mq/jyasinzou_scene/jyasinzou_room_26", "scenes/mq/jyasinzou_scene/jyasinzou_room_26", 0x33f2d3153b7e599bULL, 9, 6, true, 3, 0},
+    {"scenes/nonmq/HIDAN_scene/HIDAN_room_5", "scenes/nonmq/HIDAN_scene/HIDAN_room_5", 0x01ae6bb9a3ef28deULL, 23, 6, false, 2, 11},
+    {"scenes/nonmq/HIDAN_scene/HIDAN_room_5", "scenes/nonmq/HIDAN_scene/HIDAN_room_5", 0x01ae6bb9a3ef28deULL, 23, 6, false, 2, 4},
+    {"scenes/nonmq/HIDAN_scene/HIDAN_room_5", "scenes/nonmq/HIDAN_scene/HIDAN_room_5", 0x01ae6bb9a3ef28deULL, 23, 6, false, 2, 6},
+    {"scenes/nonmq/HIDAN_scene/HIDAN_room_5", "scenes/nonmq/HIDAN_scene/HIDAN_room_5", 0x01ae6bb9a3ef28deULL, 23, 6, false, 3, 11},
+    {"scenes/nonmq/HIDAN_scene/HIDAN_room_5", "scenes/nonmq/HIDAN_scene/HIDAN_room_5", 0x01ae6bb9a3ef28deULL, 23, 6, false, 3, 4},
+    {"scenes/nonmq/HIDAN_scene/HIDAN_room_5", "scenes/nonmq/HIDAN_scene/HIDAN_room_5", 0x01ae6bb9a3ef28deULL, 23, 6, false, 3, 6},
+    {"scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", "scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", 0xf4984a5d5baf60abULL, 17, 6, false, 2, 10},
+    {"scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", "scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", 0xf4984a5d5baf60abULL, 17, 6, false, 2, 11},
+    {"scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", "scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", 0xf4984a5d5baf60abULL, 17, 6, false, 2, 12},
+    {"scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", "scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", 0xf4984a5d5baf60abULL, 17, 6, false, 2, 13},
+    {"scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", "scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", 0xf4984a5d5baf60abULL, 17, 6, false, 3, 10},
+    {"scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", "scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", 0xf4984a5d5baf60abULL, 17, 6, false, 3, 11},
+    {"scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", "scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", 0xf4984a5d5baf60abULL, 17, 6, false, 3, 12},
+    {"scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", "scenes/nonmq/jyasinzou_scene/jyasinzou_room_22", 0xf4984a5d5baf60abULL, 17, 6, false, 3, 13},
+};

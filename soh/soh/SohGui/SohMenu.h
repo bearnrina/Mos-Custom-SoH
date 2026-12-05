@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Menu.h"
+#include <ship/window/gui/Gui.h>
 
 extern "C" {
 #include "z64.h"
@@ -25,6 +26,7 @@ static std::map<int32_t, const char*> languages = {
 void UpdateMenuTricks();
 void UpdateMenuLocations();
 void MarkRandomizerMenusDirty();
+void DrawInputCombination(WidgetInfo& info, Ship::Gui::MenuShortcutDevice device, const char* name = nullptr);
 
 class SohMenu : public Ship::Menu {
   public:

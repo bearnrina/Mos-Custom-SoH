@@ -1,4 +1,5 @@
 #include "z_en_du.h"
+#include "soh/Enhancements/randomizer/ProgressionInsurance.h"
 #include "objects/object_du/object_du.h"
 #include "scenes/overworld/spot18/spot18_scene.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
@@ -557,7 +558,10 @@ void func_809FEB08(EnDu* this, PlayState* play) {
         EnDu_SetupAction(this, func_809FE3C0);
         return;
     }
-    if (GameInteractor_Should(VB_BE_ELIGIBLE_FOR_DARUNIAS_JOY_REWARD, CUR_UPG_VALUE(UPG_STRENGTH) <= 0)) {
+    const s32 insured = ProgressionInsurance_ConfigEnabled(&gSaveContext.ship.newGameConfig);
+    const s32 eligible = insured ? !gSaveContext.ship.progressionInsurance.daruniaRewardClaimed
+                                 : CUR_UPG_VALUE(UPG_STRENGTH) <= 0;
+    if (GameInteractor_Should(VB_BE_ELIGIBLE_FOR_DARUNIAS_JOY_REWARD, eligible)) {
         Flags_SetRandomizerInf(RAND_INF_DARUNIAS_JOY);
         this->actor.textId = 0x301C;
         EnDu_SetupAction(this, func_809FEC14);
@@ -585,7 +589,15 @@ void func_809FEC70(EnDu* this, PlayState* play) {
     } else {
         f32 xzRange = this->actor.xzDistToPlayer + 1.0f;
 
-        Actor_OfferGetItem(&this->actor, play, GI_BRACELET, xzRange, fabsf(this->actor.yDistToPlayer) + 1.0f);
+        if (ProgressionInsurance_ConfigEnabled(&gSaveContext.ship.newGameConfig)) {
+            if (Actor_OfferGetItem(&this->actor, play, GI_BRACELET, xzRange, fabsf(this->actor.yDistToPlayer) + 1.0f)) {
+                Player* player = GET_PLAYER(play);
+                player->getItemEntry = ProgressionInsurance_FixedEntry(RC_GC_DARUNIAS_JOY, GI_BRACELET);
+                player->getItemId = player->getItemEntry.getItemId;
+            }
+        } else {
+            Actor_OfferGetItem(&this->actor, play, GI_BRACELET, xzRange, fabsf(this->actor.yDistToPlayer) + 1.0f);
+        }
     }
 }
 

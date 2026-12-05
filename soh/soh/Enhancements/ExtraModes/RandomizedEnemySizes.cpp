@@ -53,13 +53,24 @@ static void RandomizedEnemySizes(void* refActor) {
     bool bigActor = !smallOnlyEnemy && ShipUtils::Random(0, 2) == 0;
 
     float randomScale;
-    if (bigActor) {
+    const bool preventSizeExtremes = CVarGetInteger(CVAR_ENHANCEMENT("PreventEnemySizeExtremes"), 1);
+    if (preventSizeExtremes) {
+        // Keep the native small/large split, sampling directly within each restricted band.
+        const double roll = ShipUtils::RandomDouble();
+        randomScale = static_cast<float>(bigActor ? 1.0 + roll * 0.50 : 0.65 + roll * 0.35);
+    } else if (bigActor) {
         randomScale = static_cast<float>(1.0f + ShipUtils::RandomDouble() * 2.0f);
     } else {
         randomScale = static_cast<float>(0.1f + ShipUtils::RandomDouble() * 0.9f);
     }
 
-    Actor_SetScale(actor, actor->scale.z * randomScale);
+    if (preventSizeExtremes) {
+        actor->scale.x *= randomScale;
+        actor->scale.y *= randomScale;
+        actor->scale.z *= randomScale;
+    } else {
+        Actor_SetScale(actor, actor->scale.z * randomScale);
+    }
 
     if (CVAR_ENEMY_SCALE_HEALTH_VALUE && (actor->category == ACTORCAT_ENEMY)) {
         // Scale the health based on a smaller factor than randomScale

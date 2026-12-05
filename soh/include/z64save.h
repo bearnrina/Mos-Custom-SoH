@@ -347,6 +347,90 @@ typedef struct {
     LocalWorldShufflePlacement placements[LOCAL_WORLD_SHUFFLE_MAX_CHECKS];
 } LocalWorldShuffleSaveData;
 
+// New-game configuration schema is independent of quest identity and gameplay payloads.
+#define NEW_GAME_CONFIG_VERSION 1
+#define NEW_GAME_CONFIG_VERSION_V2 2
+#define NEW_GAME_CONFIG_VERSION_V3 3
+#define NEW_GAME_CONFIG_VERSION_V4 4
+#define NEW_GAME_CONFIG_VERSION_V5 5
+#define NEW_GAME_SKULLTULA_RULES_V1 1
+#define NEW_GAME_CONFIG_OFF 0
+#define NEW_GAME_CONFIG_LOCAL 1
+#define NEW_GAME_CONFIG_GLOBAL 2
+#define NEW_GAME_CONFIG_ON 1
+#define NEW_GAME_CONFIG_LEGACY 0
+#define NEW_GAME_CONFIG_LOCKED 1
+#define NEW_GAME_BACKEND_NONE 0
+#define NEW_GAME_BACKEND_LOCAL_WORLD 1
+#define NEW_GAME_BACKEND_HYBRID_ENEMY 2
+#define NEW_GAME_HYBRID_ENEMY_RULES_V1 1
+#define NEW_GAME_HYBRID_ENEMY_RULES_V2 2
+#define NEW_GAME_HYBRID_ENEMY_RULES_V3 3
+// Reserved rules identity 1: the pre-configuration quest-4 regional/category/age
+// placement contract. Not the localWorldShuffle JSON schema number; not enabled here.
+#define NEW_GAME_LOCAL_WORLD_RULES_V1 1
+#define NEW_GAME_LOCAL_WORLD_RULES_V2 2
+#define NEW_GAME_LOCAL_WORLD_RULES_V3 3
+
+typedef struct {
+    u8 policy;
+    u8 itemShuffle;
+    u8 enemyShuffle;
+    u8 bankHylia;
+    u8 mapMania;
+    u8 requireChildWallet;
+    u16 itemBackend;
+    u16 itemRulesVersion;
+    u16 enemyBackend;
+    u16 enemyRulesVersion;
+    u8 sectionVersion;
+    u8 customShopItems;
+    u32 enemySeed;
+    u32 skulltulaSeed; // Only stored when neither item nor enemy shuffle owns the seed.
+    u8 skulltulaRulesVersion; // Zero is Off.
+    u8 skulltulaMasterQuest; // Explicit layout for a Skulltula-only seed.
+} NewGameConfigSaveData;
+
+static inline int NewGameConfig_IsSkulltulaOnly(const NewGameConfigSaveData* config) {
+    return config->sectionVersion == NEW_GAME_CONFIG_VERSION_V5 &&
+           config->skulltulaRulesVersion != 0 && !config->itemShuffle && !config->enemyShuffle;
+}
+
+#define PROGRESSION_INSURANCE_VERSION 1
+#define PROGRESSION_INSURANCE_STEP_COUNT 17
+#define PROGRESSION_INSURANCE_WORLD 0
+#define PROGRESSION_INSURANCE_SHOP 1
+
+typedef struct {
+    u16 checkId;
+    u8 stepId;
+    u8 kind;
+} ProgressionInsuranceEvent;
+
+typedef struct {
+    ProgressionInsuranceEvent events[PROGRESSION_INSURANCE_STEP_COUNT];
+    u8 eventCount;
+    u8 daruniaRewardClaimed;
+} ProgressionInsuranceSaveData;
+
+typedef struct {
+    u16 dekuShield;
+    u16 hylianShield;
+    u16 goronTunic;
+    u16 zoraTunic;
+} EquipmentCountsSaveData;
+
+typedef enum {
+    EQUIPMENT_SHELF_KOKIRI_DEKU,
+    EQUIPMENT_SHELF_KAKARIKO_HYLIAN,
+    EQUIPMENT_SHELF_MARKET_HYLIAN,
+    EQUIPMENT_SHELF_GORON_TUNIC,
+    EQUIPMENT_SHELF_ZORA_TUNIC,
+    EQUIPMENT_SHELF_COUNT
+} EquipmentShopShelf;
+
+#define EQUIPMENT_SHOP_RESTOCK_TICKS (3U * 0x10000U)
+
 typedef struct ShipSaveContextData {
     u16 pendingSale;
     u16 pendingSaleMod;
@@ -363,6 +447,12 @@ typedef struct ShipSaveContextData {
     LocalDungeonShuffleSaveData localDungeonShuffle;
     LocalWorldShuffleSaveData localWorldShuffle;
     u8 expandedNaviNextHint;
+    NewGameConfigSaveData newGameConfig;
+    ProgressionInsuranceSaveData progressionInsurance;
+    EquipmentCountsSaveData equipmentCounts;
+    u32 equipmentShopRestock[EQUIPMENT_SHELF_COUNT];
+    u16 goronSecondaryStages;
+    u8 collectedSmallKeys[19];
 } ShipSaveContextData;
 
 #pragma endregion

@@ -122,13 +122,21 @@ extern "C" void CustomLogoTitle_Draw(TitleContext* titleContext, uint8_t logoToD
 
 #define CVAR_BOOTSEQUENCE_NAME CVAR_SETTING("BootSequence")
 #define CVAR_BOOTSEQUENCE_DEFAULT BOOTSEQUENCE_DEFAULT
-#define CVAR_BOOTSEQUENCE_VALUE CVarGetInteger(CVAR_BOOTSEQUENCE_NAME, CVAR_BOOTSEQUENCE_DEFAULT)
+#include "soh/Enhancements/MoDebugMode.h"
+
+static int EffectiveBootSequence() {
+    const int sequence = CVarGetInteger(CVAR_BOOTSEQUENCE_NAME, CVAR_BOOTSEQUENCE_DEFAULT);
+    if (MoFraudProtectionEnabled() && (sequence == BOOTSEQUENCE_DEBUGWARPSCREEN || sequence == BOOTSEQUENCE_WARPPOINT)) {
+        return BOOTSEQUENCE_DEFAULT;
+    }
+    return sequence;
+}
 
 extern "C" void CustomLogoTitle_Main(TitleContext* titleContext) {
     static uint8_t logosSeen = 0;
     uint8_t logoToDraw = LOGO_TO_DRAW_N64;
 
-    if (CVAR_BOOTSEQUENCE_VALUE == BOOTSEQUENCE_DEFAULT) {
+    if (EffectiveBootSequence() == BOOTSEQUENCE_DEFAULT) {
         if (logosSeen == 0) {
             logoToDraw = LOGO_TO_DRAW_LUS;
         } else {
@@ -136,7 +144,7 @@ extern "C" void CustomLogoTitle_Main(TitleContext* titleContext) {
         }
     }
 
-    if (CVAR_BOOTSEQUENCE_VALUE == BOOTSEQUENCE_AUTHENTIC) {
+    if (EffectiveBootSequence() == BOOTSEQUENCE_AUTHENTIC) {
         logoToDraw = LOGO_TO_DRAW_N64;
     }
 
@@ -156,12 +164,12 @@ extern "C" void CustomLogoTitle_Main(TitleContext* titleContext) {
 
         logosSeen++;
 
-        if (CVAR_BOOTSEQUENCE_VALUE == BOOTSEQUENCE_DEFAULT && logosSeen == 1) {
+        if (EffectiveBootSequence() == BOOTSEQUENCE_DEFAULT && logosSeen == 1) {
             SET_NEXT_GAMESTATE(&titleContext->state, Title_Init, TitleContext);
         }
 
-        if ((CVAR_BOOTSEQUENCE_VALUE == BOOTSEQUENCE_DEFAULT && logosSeen == 2) ||
-            (CVAR_BOOTSEQUENCE_VALUE == BOOTSEQUENCE_AUTHENTIC)) {
+        if ((EffectiveBootSequence() == BOOTSEQUENCE_DEFAULT && logosSeen == 2) ||
+            (EffectiveBootSequence() == BOOTSEQUENCE_AUTHENTIC)) {
             SET_NEXT_GAMESTATE(&titleContext->state, Opening_Init, OpeningContext);
             logosSeen = 0;
         }
@@ -215,7 +223,7 @@ void OnZTitleUpdateSkipToFileSelect(void* gameState) {
 }
 
 void RegisterCustomLogoTitleBootsequence() {
-    COND_HOOK(OnZTitleUpdate, CVAR_BOOTSEQUENCE_VALUE == BOOTSEQUENCE_FILESELECT, OnZTitleUpdateSkipToFileSelect);
+    COND_HOOK(OnZTitleUpdate, EffectiveBootSequence() == BOOTSEQUENCE_FILESELECT, OnZTitleUpdateSkipToFileSelect);
 }
 
 static RegisterShipInitFunc registerTitleBootSequence(RegisterCustomLogoTitleBootsequence, { CVAR_BOOTSEQUENCE_NAME });

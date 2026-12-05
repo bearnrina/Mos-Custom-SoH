@@ -1,4 +1,7 @@
-﻿#include "file_choose.h"
+#include "soh/Enhancements/SkulltulaShuffleRules.h"
+#include "soh/Enhancements/randomizer/LocalWorldWalletRules.h"
+#include "soh/Enhancements/MoDebugMode.h"
+#include "file_choose.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -18,6 +21,7 @@
 #include "soh/Enhancements/boss-rush/BossRush.h"
 #include "soh/Enhancements/FileSelectEnhancements.h"
 #include "soh/Enhancements/randomizer/LocalWorldShuffle.h"
+#include "soh/Enhancements/NewGameConfig.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include <assert.h>
 #include "z64save.h"
@@ -173,7 +177,7 @@ s16 sWindowContentColors[2][3] = {
 };
 
 static int FileChoose_IsSaveCompatible(const SaveFileMetaInfo* restrict meta) {
-    bool valid = true;
+    bool valid = !meta->configBlocked;
     if (meta->requiresMasterQuest) {
         valid = valid && ResourceMgr_GameHasMasterQuest();
     }
@@ -385,7 +389,7 @@ void DrawSeedHashSprites(FileChooseContext* this) {
     if (this->selectedFileIndex < 3 && this->configMode == CM_MAIN_MENU &&
         Save_GetSaveMetaInfo(this->selectedFileIndex)->localWorldShuffle &&
         this->fileInfoAlpha[this->selectedFileIndex] > 0) {
-        Interface_DrawTextLine(this->state.gfxCtx, "Local Item Shuffle", 84, 12, 255, 255, 255,
+        Interface_DrawTextLine(this->state.gfxCtx, "Shuffle Mode", 84, 12, 255, 255, 255,
                                this->fileInfoAlpha[this->selectedFileIndex], 0.8f, true);
         Interface_DrawTextLine(this->state.gfxCtx,
             LocalWorldShuffle_RatingName(Save_GetSaveMetaInfo(this->selectedFileIndex)->localWorldSeedRating),
@@ -480,6 +484,8 @@ static s16 sLastFileChooseButtonIndex;
  * Lastly, set any warning labels if appropriate.
  * Update function for `CM_MAIN_MENU`
  */
+static void FileChoose_EndShuffleSession(FileChooseContext* this);
+
 void FileChoose_UpdateMainMenu(GameState* thisx) {
     static u8 emptyName[] = { 0x3E, 0x3E, 0x3E, 0x3E, 0x3E, 0x3E, 0x3E, 0x3E };
     static u8 emptyNameNES[] = { 0xDF, 0xDF, 0xDF, 0xDF, 0xDF, 0xDF, 0xDF, 0xDF };
@@ -488,6 +494,7 @@ void FileChoose_UpdateMainMenu(GameState* thisx) {
     static u8 linkNameJP[] = { 0x81, 0x87, 0x61, 0xDF, 0xDF, 0xDF, 0xDF, 0xDF };
 
     FileChooseContext* this = (FileChooseContext*)thisx;
+    if (this->localShuffleActive) FileChoose_EndShuffleSession(this);
     Input* input = &this->state.input[0];
     bool dpad = CVarGetInteger(CVAR_SETTING("DpadInText"), 0);
     u8* defaultName;
@@ -725,6 +732,288 @@ void FileChoose_StartRandomizerMenu(GameState* thisx) {
 
 static u8 sLocalShuffleReviewIndex = 1;
 
+typedef enum {
+    SHUFFLE_CONFIRM_NONE,
+    SHUFFLE_CONFIRM_EXIT_CONFIG,
+    SHUFFLE_CONFIRM_CANCEL_WORKER,
+    SHUFFLE_CONFIRM_REJECT,
+    SHUFFLE_CONFIRM_DISCARD,
+    SHUFFLE_CONFIRM_REPLACE,
+} ShuffleConfirmAction;
+
+static void FileChoose_RejectLocalSeed(FileChooseContext* this);
+static void FileChoose_GenerateLocalSeed(FileChooseContext* this);
+
+static void FileChoose_OpenShuffleConfirmation(FileChooseContext* this, ShuffleConfirmAction action) {
+    this->localShuffleConfirmAction = action;
+    this->localShuffleConfirmYes = false;
+}
+
+static void FileChoose_ReturnToShuffleConfig(FileChooseContext* this) {
+    LocalWorldShuffle_CancelSeedReview();
+    Sfx_PlaySfxCentered(NA_SE_SY_FSEL_CLOSE);
+    this->localShuffleToken = 0;
+    this->configMode = CM_SHUFFLE_CONFIG;
+}
+
+static bool FileChoose_IsShufflePanel(FileChooseContext* this) {
+    return this->configMode >= CM_ROTATE_TO_SHUFFLE_CONFIG && this->configMode <= CM_SHUFFLE_DRAIN;
+}
+
+static void FileChoose_EndShuffleSession(FileChooseContext* this) {
+    LocalWorldShuffle_CancelSeedReview();
+    LocalWorldShuffle_WaitForSharedState();
+    this->localShuffleActive = false;
+    this->localShuffleConfirmAction = SHUFFLE_CONFIRM_NONE;
+    this->localShuffleToken = 0;
+    this->localShuffleSlot = 0xFF;
+}
+
+static bool FileChoose_UpdateShuffleConfirmation(FileChooseContext* this) {
+    const ShuffleConfirmAction action = this->localShuffleConfirmAction;
+    if (action == SHUFFLE_CONFIRM_NONE) return false;
+
+    Input* input = &this->state.input[0];
+    if (CHECK_BTN_ALL(input->press.button, BTN_B)) {
+        this->localShuffleConfirmAction = SHUFFLE_CONFIRM_NONE;
+        return true;
+    }
+    if (CHECK_BTN_ANY(input->press.button, BTN_A | BTN_START)) {
+        this->localShuffleConfirmAction = SHUFFLE_CONFIRM_NONE;
+        if (!this->localShuffleConfirmYes) return true;
+
+        switch (action) {
+            case SHUFFLE_CONFIRM_EXIT_CONFIG:
+                FileChoose_EndShuffleSession(this);
+                this->configMode = CM_RANDOMIZER_SETTINGS_MENU_TO_QUEST;
+                break;
+            case SHUFFLE_CONFIRM_CANCEL_WORKER:
+                LocalWorldShuffle_CancelSeedReview();
+                this->localShuffleToken = 0;
+                this->configMode = CM_SHUFFLE_DRAIN;
+                break;
+            case SHUFFLE_CONFIRM_REJECT:
+                FileChoose_RejectLocalSeed(this);
+                break;
+            case SHUFFLE_CONFIRM_DISCARD:
+                FileChoose_ReturnToShuffleConfig(this);
+                break;
+            case SHUFFLE_CONFIRM_REPLACE:
+                FileChoose_GenerateLocalSeed(this);
+                break;
+            default:
+                break;
+        }
+        return true;
+    }
+
+    const bool dpad = CVarGetInteger(CVAR_SETTING("DpadInText"), 0);
+    if (ABS(this->stickRelY) > 30 || (dpad && CHECK_BTN_ANY(input->press.button, BTN_DUP | BTN_DDOWN))) {
+        this->localShuffleConfirmYes = !this->localShuffleConfirmYes;
+        Sfx_PlaySfxCentered(NA_SE_SY_FSEL_CURSOR);
+    }
+    return true;
+}
+
+static void FileChoose_BeginShuffleSession(FileChooseContext* this) {
+    FileChoose_EndShuffleSession(this);
+    this->localShuffleActive = true;
+    this->localShuffleSlot = this->buttonIndex;
+    this->localShuffleRow = 0;
+    this->localShuffleMasterQuest = !ResourceMgr_GameHasOriginal();
+    this->localShuffleConfig = (NewGameConfigSaveData){
+        .policy = NEW_GAME_CONFIG_LOCKED,
+        .itemShuffle = NEW_GAME_CONFIG_LOCAL,
+        .enemyShuffle = NEW_GAME_CONFIG_LOCAL,
+        .bankHylia = NEW_GAME_CONFIG_ON,
+        .mapMania = NEW_GAME_CONFIG_OFF,
+        .requireChildWallet = NEW_GAME_CONFIG_ON,
+        .itemBackend = NEW_GAME_BACKEND_LOCAL_WORLD,
+        .itemRulesVersion = NEW_GAME_LOCAL_WORLD_RULES_V6,
+        .enemyBackend = NEW_GAME_BACKEND_HYBRID_ENEMY,
+        .enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_DEFAULT,
+        .sectionVersion = NEW_GAME_CONFIG_VERSION_V4,
+        .customShopItems = NEW_GAME_CONFIG_ON,
+    };
+    const s32 lakeDiagnostic = NewGameConfig_LakeDiagnostic();
+    if (lakeDiagnostic == 1 || lakeDiagnostic == 3 || lakeDiagnostic == 4 || lakeDiagnostic == 6 ||
+        lakeDiagnostic == 8 || lakeDiagnostic == 10 || lakeDiagnostic == 12 || lakeDiagnostic == 14 ||
+        lakeDiagnostic == 16 || lakeDiagnostic == 18 || lakeDiagnostic == 20 || lakeDiagnostic == 22 ||
+        lakeDiagnostic == 24 || lakeDiagnostic == 26 || lakeDiagnostic == 28 ||
+        lakeDiagnostic == 30 || lakeDiagnostic == 31 || lakeDiagnostic == 33 || lakeDiagnostic == 34 ||
+        lakeDiagnostic == 35 || lakeDiagnostic == 36 || lakeDiagnostic == 38 || lakeDiagnostic == 39) {
+        this->localShuffleConfig = (NewGameConfigSaveData){
+            .policy = NEW_GAME_CONFIG_LOCKED,
+            .enemyShuffle = NEW_GAME_CONFIG_LOCAL,
+            .enemyBackend = NEW_GAME_BACKEND_HYBRID_ENEMY,
+            .enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V1,
+            .sectionVersion = NEW_GAME_CONFIG_VERSION_V4,
+            .enemySeed = 112,
+        };
+        if (lakeDiagnostic == 3) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V2;
+        if (lakeDiagnostic == 4) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V3;
+        if (lakeDiagnostic == 6) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V4;
+        if (lakeDiagnostic == 8) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V5;
+        if (lakeDiagnostic == 10) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V6;
+        if (lakeDiagnostic == 12) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V7;
+        if (lakeDiagnostic == 14) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V8;
+        if (lakeDiagnostic == 16) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V9;
+        if (lakeDiagnostic == 18) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V10;
+        if (lakeDiagnostic == 20) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V11;
+        if (lakeDiagnostic == 22) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V12;
+        if (lakeDiagnostic == 24) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V13;
+        if (lakeDiagnostic == 26 || lakeDiagnostic == 28)
+            this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V14;
+        if (lakeDiagnostic == 30 || lakeDiagnostic == 31)
+            this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V15;
+        if (lakeDiagnostic == 33 || lakeDiagnostic == 34)
+            this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V16;
+        if (lakeDiagnostic == 35 || lakeDiagnostic == 36)
+            this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V17;
+        if (lakeDiagnostic == 38 || lakeDiagnostic == 39)
+            this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V18;
+    } else if (lakeDiagnostic == 2 || lakeDiagnostic == 5 || lakeDiagnostic == 7 || lakeDiagnostic == 9 ||
+               lakeDiagnostic == 11 || lakeDiagnostic == 13 || lakeDiagnostic == 15 || lakeDiagnostic == 17 ||
+               lakeDiagnostic == 19 || lakeDiagnostic == 21 || lakeDiagnostic == 23 || lakeDiagnostic == 25 ||
+               lakeDiagnostic == 27 || lakeDiagnostic == 29 || lakeDiagnostic == 32 || lakeDiagnostic == 37 || lakeDiagnostic == 40) {
+        this->localShuffleConfig.enemyShuffle = NEW_GAME_CONFIG_LOCAL;
+        this->localShuffleConfig.enemyBackend = NEW_GAME_BACKEND_HYBRID_ENEMY;
+        this->localShuffleConfig.enemyRulesVersion =
+            lakeDiagnostic == 5 ? NEW_GAME_HYBRID_ENEMY_RULES_V3 : NEW_GAME_HYBRID_ENEMY_RULES_V1;
+        if (lakeDiagnostic == 7) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V4;
+        if (lakeDiagnostic == 9) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V5;
+        if (lakeDiagnostic == 11) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V6;
+        if (lakeDiagnostic == 13) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V7;
+        if (lakeDiagnostic == 15) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V8;
+        if (lakeDiagnostic == 17) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V9;
+        if (lakeDiagnostic == 19) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V10;
+        if (lakeDiagnostic == 21) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V11;
+        if (lakeDiagnostic == 23) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V12;
+        if (lakeDiagnostic == 25) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V13;
+        if (lakeDiagnostic == 27) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V14;
+        if (lakeDiagnostic == 29) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V15;
+        if (lakeDiagnostic == 32) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V16;
+        if (lakeDiagnostic == 37) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V17;
+        if (lakeDiagnostic == 40) this->localShuffleConfig.enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_V18;
+        this->localShuffleConfig.sectionVersion = NEW_GAME_CONFIG_VERSION_V4;
+    }
+    this->randomizerIndex = 1;
+}
+
+static void FileChoose_RotateToShuffleConfig(GameState* thisx) {
+    FileChooseContext* this = (FileChooseContext*)thisx;
+    this->windowRot += VREG(16);
+    if (this->windowRot >= 628.0f) {
+        this->windowRot = 628.0f;
+        this->configMode = CM_START_SHUFFLE_CONFIG;
+    }
+}
+
+static void FileChoose_StartShuffleConfig(GameState* thisx) {
+    FileChooseContext* this = (FileChooseContext*)thisx;
+    this->logoAlpha = MAX(this->logoAlpha - 25, 0);
+    this->randomizerUIAlpha = MIN(this->randomizerUIAlpha + 25, 255);
+    if (this->logoAlpha == 0) this->configMode = CM_SHUFFLE_CONFIG;
+}
+
+// Display order is independent of the saved enum values.
+enum { SHUFFLE_CONFIG_LAYOUT_ROW = 4, SHUFFLE_CONFIG_SKULLTULA_ROW, SHUFFLE_CONFIG_ROW_COUNT };
+static const u8 sShuffleConfigCategories[SHUFFLE_CONFIG_LAYOUT_ROW] = { 0, 1, 2, 4 };
+static const u8 sShuffleConfigValues[SHUFFLE_CONFIG_ROW_COUNT][2] = {
+    { NEW_GAME_CONFIG_OFF, NEW_GAME_CONFIG_LOCAL },
+    { NEW_GAME_CONFIG_OFF, NEW_GAME_CONFIG_LOCAL },
+    { NEW_GAME_CONFIG_OFF, NEW_GAME_CONFIG_ON },
+    { NEW_GAME_CONFIG_OFF, NEW_GAME_CONFIG_ON },
+    { 0, 1 },
+    { 0, NEW_GAME_SKULLTULA_RULES_V2 },
+};
+
+static bool FileChoose_ShuffleChoiceAvailable(const FileChooseContext* this, u8 row, u8 value) {
+    if (row == SHUFFLE_CONFIG_LAYOUT_ROW) {
+        if (NewGameConfig_LakeDiagnostic()) {
+            return value == this->localShuffleMasterQuest;
+        }
+        return value ? ResourceMgr_GameHasMasterQuest() : ResourceMgr_GameHasOriginal();
+    }
+    if (row == SHUFFLE_CONFIG_SKULLTULA_ROW) return !NewGameConfig_LakeDiagnostic() || value == 0;
+    if (row == 3 && this->localShuffleConfig.itemShuffle == NEW_GAME_CONFIG_OFF) {
+        return value == NEW_GAME_CONFIG_OFF;
+    }
+    return NewGameConfig_IsAvailable(sShuffleConfigCategories[row], value, QUEST_LOCAL_WORLD_SHUFFLE);
+}
+
+static void FileChoose_SetShuffleBackends(NewGameConfigSaveData* config) {
+    const bool items = config->itemShuffle == NEW_GAME_CONFIG_LOCAL;
+    const bool enemies = config->enemyShuffle == NEW_GAME_CONFIG_LOCAL;
+    config->itemBackend = items ? NEW_GAME_BACKEND_LOCAL_WORLD : NEW_GAME_BACKEND_NONE;
+    config->itemRulesVersion = items ? NEW_GAME_LOCAL_WORLD_RULES_V6 : 0;
+    config->requireChildWallet = items || enemies ? NEW_GAME_CONFIG_ON : NEW_GAME_CONFIG_OFF;
+    if (!items) {
+        config->customShopItems = NEW_GAME_CONFIG_OFF;
+    }
+    config->sectionVersion = config->skulltulaRulesVersion ? NEW_GAME_CONFIG_VERSION_V5 :
+                             (enemies ? NEW_GAME_CONFIG_VERSION_V4 : NEW_GAME_CONFIG_VERSION_V3);
+    config->skulltulaSeed = 0;
+    config->skulltulaMasterQuest = 0;
+    config->enemyBackend = enemies ? NEW_GAME_BACKEND_HYBRID_ENEMY : NEW_GAME_BACKEND_NONE;
+    config->enemyRulesVersion = enemies ? NEW_GAME_HYBRID_ENEMY_RULES_DEFAULT : 0;
+    config->enemySeed = 0;
+}
+
+static void FileChoose_UpdateShuffleConfig(GameState* thisx) {
+    FileChooseContext* this = (FileChooseContext*)thisx;
+    Input* input = &this->state.input[0];
+    if (FileChoose_UpdateShuffleConfirmation(this)) return;
+    if (CHECK_BTN_ALL(input->press.button, BTN_B)) {
+        FileChoose_OpenShuffleConfirmation(this, SHUFFLE_CONFIRM_EXIT_CONFIG);
+        return;
+    }
+
+    const bool dpad = CVarGetInteger(CVAR_SETTING("DpadInText"), 0);
+    if (ABS(this->stickRelY) > 30 || (dpad && CHECK_BTN_ANY(input->press.button, BTN_DUP | BTN_DDOWN))) {
+        const s16 direction = this->stickRelY < -30 || (dpad && CHECK_BTN_ALL(input->press.button, BTN_DDOWN)) ? 1 : -1;
+        this->localShuffleRow = (this->localShuffleRow + direction + SHUFFLE_CONFIG_ROW_COUNT) % SHUFFLE_CONFIG_ROW_COUNT;
+        Sfx_PlaySfxCentered(NA_SE_SY_FSEL_CURSOR);
+    } else if (ABS(this->stickRelX) > 30 || (dpad && CHECK_BTN_ANY(input->press.button, BTN_DLEFT | BTN_DRIGHT))) {
+        NewGameConfigSaveData candidate = this->localShuffleConfig;
+        u8 masterQuest = this->localShuffleMasterQuest;
+        u8* fields[] = { &candidate.itemShuffle, &candidate.enemyShuffle, &candidate.bankHylia,
+                         &candidate.customShopItems, &masterQuest, &candidate.skulltulaRulesVersion };
+        const u8 row = this->localShuffleRow;
+        const u8 value = sShuffleConfigValues[row][*fields[row] == sShuffleConfigValues[row][0] ? 1 : 0];
+        if (FileChoose_ShuffleChoiceAvailable(this, row, value)) {
+            *fields[row] = value;
+            if ((row < 2 || row == SHUFFLE_CONFIG_SKULLTULA_ROW) && !NewGameConfig_LakeDiagnostic()) {
+                FileChoose_SetShuffleBackends(&candidate);
+            }
+            const bool draftWithoutShuffle = !NewGameConfig_LakeDiagnostic() &&
+                candidate.itemShuffle == NEW_GAME_CONFIG_OFF && candidate.enemyShuffle == NEW_GAME_CONFIG_OFF;
+            if (draftWithoutShuffle || !NewGameConfig_ValidateForCreation(&candidate, QUEST_LOCAL_WORLD_SHUFFLE)) {
+                this->localShuffleConfig = candidate;
+                this->localShuffleMasterQuest = masterQuest;
+                Sfx_PlaySfxCentered(NA_SE_SY_FSEL_CURSOR);
+            }
+        }
+    }
+    if (CHECK_BTN_ANY(input->press.button, BTN_A | BTN_START) &&
+        !NewGameConfig_ValidateForCreation(&this->localShuffleConfig, QUEST_LOCAL_WORLD_SHUFFLE)) {
+        this->configMode = CM_RANDOMIZER_SETTINGS_MENU;
+        this->randomizerUIAlpha = 255;
+        Sfx_PlaySfxCentered(NA_SE_SY_FSEL_DECIDE_L);
+    }
+}
+
+static void FileChoose_DrainShuffle(GameState* thisx) {
+    FileChooseContext* this = (FileChooseContext*)thisx;
+    if (LocalWorldShuffle_IsGenerating()) LocalWorldShuffle_PollGeneration();
+    if (!LocalWorldShuffle_IsGenerating()) {
+        this->configMode = CM_SHUFFLE_CONFIG;
+        this->randomizerUIAlpha = 255;
+        Audio_PlaySequenceWithSeqPlayerIO(SEQ_PLAYER_BGM_MAIN, NA_BGM_FILE_SELECT, 0, 7, 1);
+    }
+}
+
+
 static void FileChoose_LocalShuffleSound(u16 sound) {
     Audio_PlaySfxGeneral(sound, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                          &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
@@ -732,6 +1021,7 @@ static void FileChoose_LocalShuffleSound(u16 sound) {
 
 static void FileChoose_RejectLocalSeed(FileChooseContext* this) {
     LocalWorldShuffle_CancelSeedReview();
+    this->localShuffleToken = 0;
     FileChoose_LocalShuffleSound(NA_SE_SY_FSEL_CLOSE);
     CVarSetInteger(CVAR_GENERAL("OnFileSelectNameEntry"), 0);
     this->configMode = CM_RANDOMIZER_SETTINGS_MENU;
@@ -740,27 +1030,55 @@ static void FileChoose_RejectLocalSeed(FileChooseContext* this) {
     sLocalShuffleReviewIndex = 1;
 }
 
+static void FileChoose_PlayLocalSeedResult(void) {
+    u16 fanfare = NA_BGM_SMALL_ITEM_GET;
+    switch (LocalWorldShuffle_ReviewedSeedRating()) {
+        case LOCAL_WORLD_RATING_STANDARD:
+            fanfare = NA_BGM_HEART_GET;
+            break;
+        case LOCAL_WORLD_RATING_TRICKY:
+            fanfare = NA_BGM_ITEM_GET;
+            break;
+        case LOCAL_WORLD_RATING_GLITCHES:
+            fanfare = NA_BGM_APPEAR;
+            break;
+        case LOCAL_WORLD_RATING_UNVERIFIED:
+        default:
+            break;
+    }
+    Audio_PlayFanfare(fanfare);
+}
+
+static void FileChoose_GenerateLocalSeed(FileChooseContext* this) {
+    FileChoose_LocalShuffleSound(NA_SE_SY_FSEL_DECIDE_L);
+    if (!Sram_StageLocalShuffle(this)) {
+        FileChoose_LocalShuffleSound(NA_SE_SY_FSEL_ERROR);
+    } else if (LocalWorldShuffle_IsGenerating()) {
+        Audio_PlaySequenceWithSeqPlayerIO(SEQ_PLAYER_BGM_MAIN, NA_BGM_OPEN_TRE_BOX, 0, 7, -1);
+    } else if (LocalWorldShuffle_SeedReviewPending()) {
+        FileChoose_PlayLocalSeedResult();
+    }
+    sLocalShuffleReviewIndex = 1;
+}
+
 static void FileChoose_UpdateLocalShuffleMenu(FileChooseContext* this) {
+    if (!this->localShuffleActive || this->buttonIndex != this->localShuffleSlot ||
+        this->questType[this->buttonIndex] != QUEST_LOCAL_WORLD_SHUFFLE) {
+        FileChoose_EndShuffleSession(this);
+        this->configMode = CM_RANDOMIZER_SETTINGS_MENU_TO_QUEST;
+        return;
+    }
+    // Keep a completed future owned by its original session until the dialog closes.
+    if (FileChoose_UpdateShuffleConfirmation(this)) return;
     if (LocalWorldShuffle_IsGenerating()) {
+        if (CHECK_BTN_ALL(this->state.input[0].press.button, BTN_B)) {
+            FileChoose_OpenShuffleConfirmation(this, SHUFFLE_CONFIRM_CANCEL_WORKER);
+            return;
+        }
         const s32 result = LocalWorldShuffle_PollGeneration();
         if (result != 0) {
             if (result > 0) {
-                u16 fanfare = NA_BGM_SMALL_ITEM_GET;
-                switch (LocalWorldShuffle_ReviewedSeedRating()) {
-                    case LOCAL_WORLD_RATING_STANDARD:
-                        fanfare = NA_BGM_HEART_GET;
-                        break;
-                    case LOCAL_WORLD_RATING_TRICKY:
-                        fanfare = NA_BGM_ITEM_GET;
-                        break;
-                    case LOCAL_WORLD_RATING_GLITCHES:
-                        fanfare = NA_BGM_APPEAR;
-                        break;
-                    case LOCAL_WORLD_RATING_UNVERIFIED:
-                    default:
-                        break;
-                }
-                Audio_PlayFanfare(fanfare);
+                FileChoose_PlayLocalSeedResult();
             } else {
                 Sfx_PlaySfxCentered(NA_SE_SY_OCARINA_ERROR);
             }
@@ -781,17 +1099,21 @@ static void FileChoose_UpdateLocalShuffleMenu(FileChooseContext* this) {
     }
     if (CHECK_BTN_ALL(input->press.button, BTN_B)) {
         if (review) {
-            FileChoose_RejectLocalSeed(this);
+            FileChoose_OpenShuffleConfirmation(this, SHUFFLE_CONFIRM_REJECT);
+        } else if (LocalWorldShuffle_HasReviewedSeed()) {
+            FileChoose_OpenShuffleConfirmation(this, SHUFFLE_CONFIRM_DISCARD);
         } else {
-            LocalWorldShuffle_CancelSeedReview();
-            FileChoose_LocalShuffleSound(NA_SE_SY_FSEL_CLOSE);
-            this->configMode = CM_RANDOMIZER_SETTINGS_MENU_TO_QUEST;
+            FileChoose_ReturnToShuffleConfig(this);
         }
         return;
     }
-    if (!CHECK_BTN_ALL(input->press.button, BTN_A)) return;
+    if (!CHECK_BTN_ANY(input->press.button, BTN_A | BTN_START)) return;
     if (review) {
-        LocalWorldShuffle_ChooseSeedReview(sLocalShuffleReviewIndex == 0);
+        if (sLocalShuffleReviewIndex != 0) {
+            FileChoose_OpenShuffleConfirmation(this, SHUFFLE_CONFIRM_REJECT);
+            return;
+        }
+        LocalWorldShuffle_ChooseSeedReview(true);
         const s32 result = LocalWorldShuffle_PollSeedReview();
         if (result == 2) {
             FileChoose_RejectLocalSeed(this);
@@ -802,15 +1124,11 @@ static void FileChoose_UpdateLocalShuffleMenu(FileChooseContext* this) {
         return;
     }
     if (this->randomizerIndex == 1) {
-        // Discard any accepted candidate before requesting a different placement.
-        LocalWorldShuffle_CancelSeedReview();
-        gSaveContext.fileNum = this->buttonIndex;
-        FileChoose_LocalShuffleSound(NA_SE_SY_FSEL_DECIDE_L);
-        Sram_InitSave(this); // Stages a candidate; never writes a file before review/name entry.
-        if (LocalWorldShuffle_IsGenerating()) {
-            Audio_PlaySequenceWithSeqPlayerIO(SEQ_PLAYER_BGM_MAIN, NA_BGM_OPEN_TRE_BOX, 0, 7, -1);
+        if (LocalWorldShuffle_HasReviewedSeed()) {
+            FileChoose_OpenShuffleConfirmation(this, SHUFFLE_CONFIRM_REPLACE);
+        } else {
+            FileChoose_GenerateLocalSeed(this);
         }
-        sLocalShuffleReviewIndex = 1;
     } else if (!LocalWorldShuffle_HasReviewedSeed()) {
         FileChoose_LocalShuffleSound(NA_SE_SY_FSEL_ERROR);
     } else if (this->randomizerIndex == 0) {
@@ -870,16 +1188,18 @@ void FileChoose_UpdateQuestMenu(GameState* thisx) {
             this->prevConfigMode = this->configMode;
             this->configMode = CM_ROTATE_TO_BOSS_RUSH_MENU;
             return;
-        } else if (this->questType[this->buttonIndex] == QUEST_RANDOMIZER ||
-                   this->questType[this->buttonIndex] == QUEST_LOCAL_WORLD_SHUFFLE) {
+        } else if (this->questType[this->buttonIndex] == QUEST_LOCAL_WORLD_SHUFFLE) {
+            FileChoose_BeginShuffleSession(this);
+            this->randomizerUIAlpha = 0;
+            this->prevConfigMode = this->configMode;
+            this->configMode = CM_ROTATE_TO_SHUFFLE_CONFIG;
+            FileChoose_LocalShuffleSound(NA_SE_SY_FSEL_DECIDE_L);
+            return;
+        } else if (this->questType[this->buttonIndex] == QUEST_RANDOMIZER) {
             Audio_PlaySfxGeneral(NA_SE_SY_FSEL_DECIDE_L, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                                  &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
             this->prevConfigMode = this->configMode;
             this->configMode = CM_ROTATE_TO_RANDOMIZER_SETTINGS_MENU;
-            if (this->questType[this->buttonIndex] == QUEST_LOCAL_WORLD_SHUFFLE) {
-                LocalWorldShuffle_CancelSeedReview();
-                this->randomizerIndex = 1;
-            }
         } else {
             Audio_PlaySfxGeneral(NA_SE_SY_FSEL_DECIDE_L, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                                  &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
@@ -1084,9 +1404,9 @@ void FileChoose_RotateToQuest(GameState* thisx) {
 
                 switch (this->questType[this->buttonIndex]) {
                     case QUEST_LOCAL_WORLD_SHUFFLE:
-                        LocalWorldShuffle_CancelSeedReview();
-                        this->randomizerIndex = 1;
-                        this->configMode = CM_START_RANDOMIZER_SETTINGS_MENU;
+                        FileChoose_BeginShuffleSession(this);
+                        this->randomizerUIAlpha = 0;
+                        this->configMode = CM_START_SHUFFLE_CONFIG;
                         break;
                     case QUEST_RANDOMIZER:
                         this->configMode = CM_START_RANDOMIZER_SETTINGS_MENU;
@@ -1166,6 +1486,8 @@ static void (*gConfigModeUpdateFuncs[])(GameState*) = {
     FileChoose_RotateToRandomizer,  FileChoose_UpdateRandomizerMenu,
     FileChoose_StartRandomizerMenu, FileChoose_RotateToQuest,
     FileChoose_RotateToRandomizer,
+    FileChoose_RotateToShuffleConfig, FileChoose_StartShuffleConfig,
+    FileChoose_UpdateShuffleConfig, FileChoose_DrainShuffle,
 };
 
 static void (*gConfigModeUpdateFuncsNES[])(GameState*) = {
@@ -1197,6 +1519,8 @@ static void (*gConfigModeUpdateFuncsNES[])(GameState*) = {
     FileChoose_RotateToRandomizer,  FileChoose_UpdateRandomizerMenu,
     FileChoose_StartRandomizerMenu, FileChoose_RotateToQuest,
     FileChoose_RotateToRandomizer,
+    FileChoose_RotateToShuffleConfig, FileChoose_StartShuffleConfig,
+    FileChoose_UpdateShuffleConfig, FileChoose_DrainShuffle,
 };
 
 /**
@@ -1839,13 +2163,102 @@ const char* FileChoose_GetSohOptionsTitleTexName(Language lang) {
  * Draw most window contents including buttons, labels, and icons.
  * Does not include anything from the keyboard and settings windows.
  */
+static bool FileChoose_DrawShuffleConfirmation(FileChooseContext* this) {
+    if (this->localShuffleConfirmAction == SHUFFLE_CONFIRM_NONE) return false;
+
+    const u8 alpha = this->randomizerUIAlpha;
+    Interface_DrawTextLine(this->state.gfxCtx, "Are you sure you want to terminate this seed?",
+                           55, 102, 255, 255, 255, alpha, 0.6f, true);
+    Interface_DrawTextLine(this->state.gfxCtx, "No", 76, 130, 255, 255,
+                           this->localShuffleConfirmYes ? 255 : 80, alpha, 0.8f, true);
+    Interface_DrawTextLine(this->state.gfxCtx, "Yes", 76, 150, 255, 255,
+                           this->localShuffleConfirmYes ? 80 : 255, alpha, 0.8f, true);
+    return true;
+}
+
+enum {
+    SHUFFLE_CONFIG_LABEL_X = 70,
+    SHUFFLE_CONFIG_CHOICE_X = 175,
+    SHUFFLE_CONFIG_CHOICE_SPACING = 60,
+    SHUFFLE_CONFIG_FIRST_Y = 69,
+    SHUFFLE_CONFIG_ROW_SPACING = 18,
+};
+
+const char* FileChoose_GetShuffleTooltip(GameState* state, float x, float y) {
+    if (state == NULL || state->destroy != FileChoose_Destroy) return NULL;
+    const FileChooseContext* this = (const FileChooseContext*)state;
+    if (this->configMode != CM_SHUFFLE_CONFIG || this->localShuffleConfirmAction != SHUFFLE_CONFIRM_NONE ||
+        this->randomizerUIAlpha == 0 || x < SHUFFLE_CONFIG_LABEL_X || x >= 310 ||
+        y < SHUFFLE_CONFIG_FIRST_Y || y >= SHUFFLE_CONFIG_FIRST_Y + SHUFFLE_CONFIG_ROW_COUNT * SHUFFLE_CONFIG_ROW_SPACING) {
+        return NULL;
+    }
+
+    static const char* tooltips[SHUFFLE_CONFIG_ROW_COUNT] = {
+        "Shuffles items within their regions.",
+        "Shuffles enemies within their regions.",
+        "Enables rupee storage for wallet surplus.",
+        "Enables custom merchandise and progression backups.",
+        "Uses original dungeon layouts.",
+        "Shuffles nighttime Gold Skulltulas to appear at dusk/dawn.",
+    };
+    const u8 row = (u8)((y - SHUFFLE_CONFIG_FIRST_Y) / SHUFFLE_CONFIG_ROW_SPACING);
+    if (row == SHUFFLE_CONFIG_LAYOUT_ROW) {
+        if (x < SHUFFLE_CONFIG_CHOICE_X) {
+            x = SHUFFLE_CONFIG_CHOICE_X + this->localShuffleMasterQuest * SHUFFLE_CONFIG_CHOICE_SPACING;
+        }
+        if (x >= SHUFFLE_CONFIG_CHOICE_X + SHUFFLE_CONFIG_CHOICE_SPACING) {
+            return "Uses Master Quest dungeon layouts.";
+        }
+    }
+    return tooltips[row];
+}
+
+static void FileChoose_DrawShuffleConfig(FileChooseContext* this) {
+    if (FileChoose_DrawShuffleConfirmation(this)) return;
+    const u8 alpha = this->randomizerUIAlpha;
+    static const char* labels[SHUFFLE_CONFIG_ROW_COUNT] = { "Item Shuffle", "Enemy Shuffle", "Bank Hylia",
+                                                            "Custom Shop Items", "Dungeon Layout", "Skulltula Shuffle" };
+    static const char* choices[SHUFFLE_CONFIG_ROW_COUNT][2] = {
+        { "Off", "Local" }, { "Off", "Local" },
+        { "Off", "On" }, { "Off", "On" }, { "Original", "Master Quest" }, { "Off", "On" }
+    };
+    if (this->configMode == CM_SHUFFLE_DRAIN) {
+        Interface_DrawTextLine(this->state.gfxCtx, "Finishing cancelled generation...", 65, 105,
+                               255, 255, 255, alpha, 0.65f, true);
+        Interface_DrawTextLine(this->state.gfxCtx, "Please wait. No save was created.", 65, 124,
+                               255, 255, 255, alpha, 0.65f, true);
+        return;
+    }
+    const u8 selectedValues[] = { this->localShuffleConfig.itemShuffle, this->localShuffleConfig.enemyShuffle,
+                                  this->localShuffleConfig.bankHylia, this->localShuffleConfig.customShopItems,
+                                  this->localShuffleMasterQuest, this->localShuffleConfig.skulltulaRulesVersion };
+    for (u8 row = 0; row < SHUFFLE_CONFIG_ROW_COUNT; ++row) {
+        const s16 y = SHUFFLE_CONFIG_FIRST_Y + row * SHUFFLE_CONFIG_ROW_SPACING;
+        Interface_DrawTextLine(this->state.gfxCtx, row == this->localShuffleRow ? ">" : " ",
+                               60, y, 255, 255, 80, alpha, 0.6f, true);
+        Interface_DrawTextLine(this->state.gfxCtx, labels[row], SHUFFLE_CONFIG_LABEL_X, y,
+                               255, 255, 255, alpha, 0.6f, true);
+        for (u8 choice = 0; choice < 2; ++choice) {
+            const u8 value = sShuffleConfigValues[row][choice];
+            const bool enabled = FileChoose_ShuffleChoiceAvailable(this, row, value);
+            const bool selected = enabled && selectedValues[row] == value;
+            Interface_DrawTextLine(this->state.gfxCtx, choices[row][choice],
+                                   SHUFFLE_CONFIG_CHOICE_X + choice * SHUFFLE_CONFIG_CHOICE_SPACING, y,
+                                   255, 255, selected ? 80 : 255, enabled ? alpha : alpha / 3, 0.55f, true);
+        }
+    }
+    Interface_DrawTextLine(this->state.gfxCtx, "A/Start: Seed menu   B: Back", 70, 185,
+                           255, 255, 255, alpha, 0.6f, true);
+}
+
 static void FileChoose_DrawLocalShuffleMenu(FileChooseContext* this) {
+    if (FileChoose_DrawShuffleConfirmation(this)) return;
     const bool review = LocalWorldShuffle_SeedReviewPending();
     const bool ready = LocalWorldShuffle_HasReviewedSeed();
     const bool busy = LocalWorldShuffle_IsGenerating();
     const u8 alpha = this->randomizerUIAlpha;
     const u8 selection = review ? sLocalShuffleReviewIndex : this->randomizerIndex;
-    const s16 firstY = review ? 177 : 80;
+    const s16 firstY = review ? 180 : 80;
     char seedText[32];
     char ratingText[48];
     OPEN_DISPS(this->state.gfxCtx);
@@ -1853,6 +2266,11 @@ static void FileChoose_DrawLocalShuffleMenu(FileChooseContext* this) {
         snprintf(seedText, sizeof(seedText), "Seed: %u", LocalWorldShuffle_ReviewedSeedNumber());
         snprintf(ratingText, sizeof(ratingText), "Rating: %s",
                  LocalWorldShuffle_RatingName(LocalWorldShuffle_ReviewedSeedRating()));
+        const char* shopItems = this->localShuffleConfig.customShopItems == NEW_GAME_CONFIG_ON
+                                    ? "Custom Shop Items: On"
+                                    : "Custom Shop Items: Off";
+        Interface_DrawTextLine(this->state.gfxCtx, shopItems, 70, review ? 137 : 175,
+                               255, 255, 255, alpha, 0.6f, true);
     }
     if (review) {
         const u8 rating = LocalWorldShuffle_ReviewedSeedRating();
@@ -1869,7 +2287,7 @@ static void FileChoose_DrawLocalShuffleMenu(FileChooseContext* this) {
                                    70, 114, 255, 255, 255, alpha, 0.6f, true);
         }
         Interface_DrawTextLine(this->state.gfxCtx, "Do you want to continue?",
-                               70, 151, 255, 255, 255, alpha, 0.7f, true);
+                               70, 163, 255, 255, 255, alpha, 0.7f, true);
     } else if (busy) {
         Interface_DrawTextLine(this->state.gfxCtx, "Generating seed...",
                                70, 145, 255, 255, 255, alpha, 0.65f, true);
@@ -1882,7 +2300,7 @@ static void FileChoose_DrawLocalShuffleMenu(FileChooseContext* this) {
     }
     for (u8 index = 0; index < (review ? 2 : 3); ++index) {
         const char* label = review ? (index == 0 ? "Yes" : "No") :
-            (index == 0 ? "Start Local Item Shuffle" : index == 1 ? "Generate New Seed" : "Review Seed");
+            (index == 0 ? "Start Shuffle Mode" : index == 1 ? "Generate New Seed" : "Review Seed");
         const bool enabled = !busy && (review || index == 1 || ready);
         Interface_DrawTextLine(this->state.gfxCtx, label, 70, firstY + index * 16,
                                enabled ? 255 : 100, enabled ? 255 : 100,
@@ -1925,6 +2343,10 @@ void FileChoose_DrawWindowContents(GameState* thisx) {
         case CM_START_RANDOMIZER_SETTINGS_MENU:
         case CM_RANDOMIZER_SETTINGS_MENU_TO_QUEST:
         case CM_NAME_ENTRY_TO_RANDOMIZER_SETTINGS_MENU:
+        case CM_ROTATE_TO_SHUFFLE_CONFIG:
+        case CM_START_SHUFFLE_CONFIG:
+        case CM_SHUFFLE_CONFIG:
+        case CM_SHUFFLE_DRAIN:
             tex = FileChoose_GetSohOptionsTitleTexName(gSaveContext.language);
             break;
         default:
@@ -1944,7 +2366,10 @@ void FileChoose_DrawWindowContents(GameState* thisx) {
     gSPVertex(POLY_OPA_DISP++, this->windowContentVtx, 4, 0);
     gDPLoadTextureBlock(POLY_OPA_DISP++, tex, G_IM_FMT_IA, G_IM_SIZ_8b, 128, 16, 0, G_TX_NOMIRROR | G_TX_WRAP,
                         G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
-    if (this->configMode == CM_RANDOMIZER_SETTINGS_MENU &&
+    if (FileChoose_IsShufflePanel(this)) {
+        Interface_DrawTextLine(this->state.gfxCtx, "Shuffle Mode", 64, 43,
+                               255, 255, 255, this->titleAlpha[0], 0.8f, true);
+    } else if (this->configMode == CM_RANDOMIZER_SETTINGS_MENU &&
         this->questType[this->buttonIndex] == QUEST_LOCAL_WORLD_SHUFFLE &&
         LocalWorldShuffle_SeedReviewPending()) {
         Interface_DrawTextLine(this->state.gfxCtx, "Review Seed", 64, 43,
@@ -2066,6 +2491,8 @@ void FileChoose_DrawWindowContents(GameState* thisx) {
         }
     } else if (this->configMode == CM_BOSS_RUSH_MENU) {
         FileChoose_DrawBossRushMenuWindowContents(this);
+    } else if (FileChoose_IsShufflePanel(this)) {
+        FileChoose_DrawShuffleConfig(this);
     } else if (this->configMode == CM_RANDOMIZER_SETTINGS_MENU) {
         if (this->questType[this->buttonIndex] == QUEST_LOCAL_WORLD_SHUFFLE) {
             FileChoose_DrawLocalShuffleMenu(this);
@@ -2365,7 +2792,7 @@ void FileChoose_ConfigModeDraw(GameState* thisx) {
 
     if (this->configMode != CM_NAME_ENTRY && this->configMode != CM_START_NAME_ENTRY &&
         this->configMode != CM_QUEST_MENU && this->configMode != CM_NAME_ENTRY_TO_QUEST_MENU &&
-        this->configMode != CM_RANDOMIZER_SETTINGS_MENU &&
+        this->configMode != CM_RANDOMIZER_SETTINGS_MENU && !FileChoose_IsShufflePanel(this) &&
         this->configMode != CM_NAME_ENTRY_TO_RANDOMIZER_SETTINGS_MENU) {
         gDPPipeSync(POLY_OPA_DISP++);
         gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
@@ -2508,7 +2935,7 @@ void FileChoose_ConfigModeDraw(GameState* thisx) {
         this->configMode == CM_START_BOSS_RUSH_MENU || this->configMode == CM_BOSS_RUSH_TO_QUEST ||
         this->configMode == CM_RANDOMIZER_SETTINGS_MENU || this->configMode == CM_ROTATE_TO_RANDOMIZER_SETTINGS_MENU ||
         this->configMode == CM_START_RANDOMIZER_SETTINGS_MENU ||
-        this->configMode == CM_RANDOMIZER_SETTINGS_MENU_TO_QUEST) {
+        this->configMode == CM_RANDOMIZER_SETTINGS_MENU_TO_QUEST || FileChoose_IsShufflePanel(this)) {
         // window
         gDPPipeSync(POLY_OPA_DISP++);
         gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
@@ -2756,8 +3183,18 @@ void FileChoose_FadeOut(GameState* thisx) {
  * Note: On Debug ROM, File 1 will go to Map Select.
  * Update function for `SM_LOAD_GAME`
  */
+// Recover via the existing return-to-slot animation; never schedule gameplay.
+static void FileChoose_RecoverRefusedLoad(FileChooseContext* this) {
+    sScreenFillAlpha = 0;
+    this->selectMode = SM_FADE_OUT_FILE_INFO;
+    this->actionTimer = 8;
+    this->confirmButtonIndex = FS_BTN_CONFIRM_QUIT;
+    Audio_PlaySequenceWithSeqPlayerIO(SEQ_PLAYER_BGM_MAIN, NA_BGM_FILE_SELECT, 0, 7, 1);
+}
+
 void FileChoose_LoadGame(GameState* thisx) {
     FileChooseContext* this = (FileChooseContext*)thisx;
+    FileChoose_EndShuffleSession(this);
     u16 swordEquipValue;
     s32 pad;
 
@@ -2767,20 +3204,26 @@ void FileChoose_LoadGame(GameState* thisx) {
     gSaveContext.gameMode = GAMEMODE_NORMAL;
     Randomizer_WaitForGeneration();
 
-    if ((this->buttonIndex == FS_BTN_SELECT_FILE_1 && CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0) &&
+    if ((this->buttonIndex == FS_BTN_SELECT_FILE_1 && MoDebugModeEnabled() &&
          !Save_GetSaveMetaInfo(this->buttonIndex)->localWorldShuffle) ||
         this->buttonIndex == 0xFF) {
         if (this->buttonIndex == 0xFF) {
             Sram_InitDebugSave();
         } else {
-            Sram_OpenSave();
+            if (!Sram_OpenSave()) {
+                FileChoose_RecoverRefusedLoad(this);
+                return;
+            }
         }
         SET_NEXT_GAMESTATE(&this->state, Select_Init, SelectContext);
     } else {
         if (this->buttonIndex == 0xFE) {
             Sram_InitBossRushSave();
         } else {
-            Sram_OpenSave();
+            if (!Sram_OpenSave()) {
+                FileChoose_RecoverRefusedLoad(this);
+                return;
+            }
         }
         SET_NEXT_GAMESTATE(&this->state, Play_Init, PlayState);
     }
@@ -2967,6 +3410,92 @@ void FileChoose_DrawRandoSaveVersionWarning(GameState* thisx) {
     CLOSE_DISPS(this->state.gfxCtx);
 }
 
+#ifdef SOH_ENABLE_LAKE_DIAGNOSTICS
+static bool FileChoose_RunLakeDiagnostic(FileChooseContext* this) {
+    static bool attempted = false;
+    static bool generatingCombined = false;
+    const s32 diagnosticSlot = NewGameConfig_LakeDiagnosticSlot();
+    if ((attempted && !generatingCombined) || diagnosticSlot == 0) return false;
+    attempted = true;
+    const u8 slot = diagnosticSlot - 1;
+    this->buttonIndex = slot;
+    bool created = false;
+    const s32 diagnosticMode = NewGameConfig_LakeDiagnostic();
+    if ((diagnosticMode == 11 || diagnosticMode == 13 || diagnosticMode == 15 || diagnosticMode == 17 ||
+         diagnosticMode == 19 || diagnosticMode == 21 || diagnosticMode == 23 || diagnosticMode == 25 ||
+         diagnosticMode == 27 || diagnosticMode == 29 || diagnosticMode == 32 || diagnosticMode == 37 || diagnosticMode == 40) &&
+        !Save_GetSaveMetaInfo(slot)->valid) {
+        const s32 rulesVersion = diagnosticMode == 40 ? NEW_GAME_HYBRID_ENEMY_RULES_V18
+            : diagnosticMode == 37 ? NEW_GAME_HYBRID_ENEMY_RULES_V17
+            : diagnosticMode == 32 ? NEW_GAME_HYBRID_ENEMY_RULES_V16 : 6 + (diagnosticMode - 11) / 2;
+        if (!generatingCombined) {
+            this->questType[slot] = QUEST_LOCAL_WORLD_SHUFFLE;
+            FileChoose_BeginShuffleSession(this);
+            generatingCombined = Sram_StageLocalShuffle(this);
+            if (generatingCombined) return true;
+        } else {
+            const s32 generated = LocalWorldShuffle_PollGeneration();
+            if (generated == 0) return true;
+            generatingCombined = false;
+            if (generated == 1) {
+                LocalWorldShuffle_ChooseSeedReview(true);
+                if (LocalWorldShuffle_PollSeedReview() == 1) {
+                    const u8 name[8] = {10, 62, 62, 62, 62, 62, 62, 62};
+                    memcpy(Save_GetSaveMetaInfo(slot)->playerName, name, sizeof(name));
+                    created = Sram_InitSave(this);
+                }
+            }
+        }
+        if (!created) {
+            LUSLOG_INFO("Rules %d combined diagnostic creation failed for slot %d", rulesVersion, slot);
+            FileChoose_EndShuffleSession(this);
+            return false;
+        }
+        LUSLOG_INFO("Rules %d combined diagnostic created slot %d", rulesVersion, slot);
+    } else if (!Save_GetSaveMetaInfo(slot)->valid &&
+        (diagnosticMode == 1 || diagnosticMode == 3 || diagnosticMode == 4 || diagnosticMode == 6 ||
+         diagnosticMode == 8 || diagnosticMode == 10 || diagnosticMode == 12 || diagnosticMode == 14 ||
+         diagnosticMode == 16 || diagnosticMode == 18 || diagnosticMode == 20 || diagnosticMode == 22 ||
+         diagnosticMode == 24 || diagnosticMode == 26 || diagnosticMode == 28 ||
+         diagnosticMode == 30 || diagnosticMode == 31 || diagnosticMode == 33 || diagnosticMode == 34 ||
+         diagnosticMode == 35 || diagnosticMode == 36 || diagnosticMode == 38 || diagnosticMode == 39)) {
+        this->questType[slot] = QUEST_LOCAL_WORLD_SHUFFLE;
+        FileChoose_BeginShuffleSession(this);
+        if (Sram_StageLocalShuffle(this)) {
+            const u64 rejectedToken = this->localShuffleToken;
+            LocalWorldShuffle_ChooseSeedReview(false);
+            if (LocalWorldShuffle_PollSeedReview() == 2 && !Save_GetSaveMetaInfo(slot)->valid &&
+                Sram_StageLocalShuffle(this)) {
+                LocalWorldShuffle_ChooseSeedReview(true);
+                if (LocalWorldShuffle_PollSeedReview() == 1) {
+                    const u8 name[8] = { 10, 62, 62, 62, 62, 62, 62, 62 };
+                    const s32 staleAccepted = LocalWorldShuffle_CommitLockedReviewedSeed(
+                        slot, rejectedToken, &this->localShuffleConfig, name);
+                    if (!staleAccepted) {
+                        memcpy(Save_GetSaveMetaInfo(slot)->playerName, name, sizeof(name));
+                        created = Sram_InitSave(this);
+                    }
+                    LUSLOG_INFO("H1 Lake transaction slot=%d staleAccepted=%d created=%d", slot, staleAccepted, created);
+                }
+            }
+        }
+        if (!created) {
+            LUSLOG_INFO("H1 Lake diagnostic creation failed for slot %d", slot);
+            FileChoose_EndShuffleSession(this);
+            return false;
+        }
+    }
+    if (!Save_GetSaveMetaInfo(slot)->valid) return false;
+    FileChoose_LoadGame(&this->state);
+    if (created && !this->state.running && diagnosticMode != 11) {
+        gSaveContext.entranceIndex = ENTR_LAKE_HYLIA_NORTH_EXIT;
+        gSaveContext.dayTime = 0x8000;
+    }
+    return !this->state.running;
+}
+
+#endif
+
 void FileChoose_Main(GameState* thisx) {
     static void* controlsTextures[] = {
         gFileSelControlsENGTex,
@@ -2975,6 +3504,9 @@ void FileChoose_Main(GameState* thisx) {
         gFileSelControlsJPNTex,
     };
     FileChooseContext* this = (FileChooseContext*)thisx;
+#ifdef SOH_ENABLE_LAKE_DIAGNOSTICS
+    if (FileChoose_RunLakeDiagnostic(this)) return;
+#endif
     Input* input = &this->state.input[0];
 
     Color_RGB8 helpTextColor = { 100, 255, 255 };
@@ -3356,11 +3888,12 @@ void FileChoose_InitContext(GameState* thisx) {
 }
 
 void FileChoose_Destroy(GameState* thisx) {
-    LocalWorldShuffle_CancelSeedReview();
+    FileChoose_EndShuffleSession((FileChooseContext*)thisx);
 }
 
 void FileChoose_Init(GameState* thisx) {
     FileChooseContext* this = (FileChooseContext*)thisx;
+    FileChoose_EndShuffleSession(this);
     size_t size = (u32)_title_staticSegmentRomEnd - (u32)_title_staticSegmentRomStart;
     s32 pad;
     this->logoAlpha = 0;

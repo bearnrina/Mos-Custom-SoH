@@ -1,5 +1,7 @@
+#include "soh/Enhancements/randomizer/LocalWorldShuffle.h"
 #include "Presets.h"
 #include "MoPresetsData.h"
+#include <string_view>
 #include <string>
 #include <algorithm>
 #include <fstream>
@@ -13,6 +15,8 @@
 #include "soh/SohGui/MenuTypes.h"
 #include "soh/SohGui/SohMenu.h"
 #include "soh/SohGui/SohGui.hpp"
+#include "soh/Enhancements/MoDebugMode.h"
+#include "soh/Enhancements/Cheats/MoCheatCompatibility.h"
 #include "soh/Enhancements/randomizer/randomizer_check_tracker.h"
 #include "soh/Enhancements/randomizer/randomizer_entrance_tracker.h"
 #include "soh/Enhancements/randomizer/randomizer_item_tracker.h"
@@ -55,9 +59,14 @@ extern std::shared_ptr<SohMenu> mSohMenu;
 struct PresetInfo {
     nlohmann::json presetValues;
     std::string fileName;
-    bool apply[PRESET_SECTION_MAX];
+    bool apply[PRESET_SECTION_MAX] = {};
     bool isBuiltIn = false;
-    bool isMoCurated = false;
+    bool complementarySettings = false;
+};
+
+struct CuratedPreset {
+    const MoCuratedPresets::Definition& definition;
+    PresetInfo info;
 };
 
 struct BlockInfo {
@@ -67,6 +76,7 @@ struct BlockInfo {
 };
 
 static std::map<std::string, PresetInfo> presets;
+static std::vector<CuratedPreset> curatedPresets;
 static std::string presetFolder;
 
 void BlankButton() {
@@ -108,11 +118,17 @@ std::string FormatPresetPath(std::string name) {
     return spdlog::fmt_lib::format("{}/{}.json", presetFolder, SanitizeFilename(name));
 }
 
-void applyPreset(std::string presetName, std::vector<PresetSection> includeSections) {
-    auto& info = presets[presetName];
+static void ApplyPreset(PresetInfo& info, const std::vector<PresetSection>& includeSections = {}) {
+    const bool fraudWasEnabled = MoFraudProtectionEnabled();
+    LocalWorldShuffle_WaitForSharedState();
+    bool applied[PRESET_SECTION_MAX] = {};
     for (int i = PRESET_SECTION_SETTINGS; i < PRESET_SECTION_MAX; i++) {
         if (info.apply[i] && info.presetValues["blocks"].contains(blockInfo[i].names[1])) {
             if (!includeSections.empty() && !SohUtils::Contains(i, includeSections)) {
+                continue;
+            }
+            if (info.complementarySettings && i != PRESET_SECTION_SETTINGS && i != PRESET_SECTION_AUDIO &&
+                i != PRESET_SECTION_COSMETICS) {
                 continue;
             }
             if (i == PRESET_SECTION_TRACKERS) {
@@ -134,6 +150,10 @@ void applyPreset(std::string presetName, std::vector<PresetSection> includeSecti
             }
 
             for (auto& item : section.items()) {
+                if (info.complementarySettings && !SohUtils::Contains(item.key(), blockInfo[i].sections)) {
+                    continue;
+                }
+                applied[i] = true;
                 if (section[item.key()].is_null()) {
                     CVarClearBlock(item.key().c_str());
                 } else {
@@ -159,17 +179,57 @@ void applyPreset(std::string presetName, std::vector<PresetSection> includeSecti
             }
         }
     }
-    ShipInit::InitAll();
+    if (fraudWasEnabled && !MoFraudProtectionEnabled()) {
+        CVarSetInteger(CVAR_ENHANCEMENT("FraudProtection"), 1);
+    }
+    if (MoFraudProtectionEnabled()) MoResetRemainingCheats(true);
+    MoNormalizeNighttimeSkulltulas(false);
+    if (info.complementarySettings) {
+        // Global initialization can normalize unrelated enhancement CVars.
+        if (applied[PRESET_SECTION_SETTINGS]) {
+            ShipInit::Init(CVAR_SETTING("AltAssets"));
+            ShipInit::Init(CVAR_SETTING("FreeLook.Enabled"));
+            ShipInit::Init(CVAR_SETTING("A11yNoJabuWobble"));
+            ShipInit::Init(CVAR_SETTING("A11yNoHeatHaze"));
+            ShipInit::Init(CVAR_SETTING("Volume.Master"));
+        } else if (applied[PRESET_SECTION_AUDIO]) {
+            ShipInit::Init(CVAR_AUDIO("ExperimentalOctaveDrop"));
+        }
+        if (applied[PRESET_SECTION_COSMETICS]) {
+            ShipInit::Init(CVAR_COSMETIC("RandomizeCosmeticsGenModes"));
+        }
+    } else {
+        ShipInit::InitAll();
+    }
     OTRGlobals::Instance->ScaleImGui();
 }
 
+void applyPreset(std::string presetName, std::vector<PresetSection> includeSections) {
+    for (auto& curated : curatedPresets) {
+        if (presetName == curated.definition.displayName) {
+            ApplyPreset(curated.info, includeSections);
+            return;
+        }
+    }
+    if (auto preset = presets.find(presetName); preset != presets.end()) {
+        ApplyPreset(preset->second, includeSections);
+    }
+}
+
 void DrawPresetSelector(std::vector<PresetSection> includeSections, std::string presetLoc, bool disabled) {
+    std::map<std::string, const PresetInfo*> selectablePresets;
+    for (const auto& [name, info] : presets) {
+        selectablePresets.emplace(name, &info);
+    }
+    for (const auto& curated : curatedPresets) {
+        selectablePresets[curated.definition.displayName] = &curated.info;
+    }
+
     std::vector<std::string> includedPresets;
-    for (auto& [name, info] : presets) {
-        for (auto& section : includeSections) {
-            if (info.apply[section]) {
-                includedPresets.push_back(name);
-            }
+    for (const auto& [name, info] : selectablePresets) {
+        if (std::any_of(includeSections.begin(), includeSections.end(),
+                        [&](PresetSection section) { return info->apply[section]; })) {
+            includedPresets.push_back(name);
         }
     }
     ImGui::Text("Presets");
@@ -181,7 +241,7 @@ void DrawPresetSelector(std::vector<PresetSection> includeSections, std::string 
     }
     std::string selectorCvar = spdlog::fmt_lib::format(CVAR_GENERAL("{}SelectedPreset"), presetLoc);
     std::string currentIndex = CVarGetString(selectorCvar.c_str(), includedPresets[0].c_str());
-    if (!presets.contains(currentIndex)) {
+    if (!SohUtils::Contains(currentIndex, includedPresets)) {
         currentIndex = *includedPresets.begin();
         CVarSetString(selectorCvar.c_str(), currentIndex.c_str());
     }
@@ -209,44 +269,45 @@ void DrawPresetSelector(std::vector<PresetSection> includeSections, std::string 
     UIWidgets::PopStyleButton();
 }
 
-void DrawSectionCheck(const std::string& name, bool empty, bool* pointer, std::string section) {
+void DrawSectionCheck(bool empty, bool* pointer, const std::string& section) {
     ImGui::AlignTextToFramePadding();
     if (empty) {
         ImGui::PushStyleColor(ImGuiCol_Text, { 1.0f, 0.0f, 0.0f, 0.7f });
         BlankButton();
         ImGui::BeginDisabled();
-        ImGui::Button((ICON_FA_TIMES + std::string("##") + name + section).c_str());
+        ImGui::Button((ICON_FA_TIMES + std::string("##") + section).c_str());
         ImGui::EndDisabled();
         UIWidgets::PopStyleButton();
         ImGui::PopStyleColor();
     } else {
         ImGui::PushFont(OTRGlobals::Instance->fontMono);
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (ImGui::GetStyle().FramePadding.y));
-        UIWidgets::Checkbox(("##" + name + section).c_str(), pointer,
+        UIWidgets::Checkbox(("##" + section).c_str(), pointer,
                             { .defaultValue = true, .padding = { 6.0f, 6.0f }, .color = THEME_COLOR });
         ImGui::PopFont();
     }
 }
 
+static PresetInfo ReadPreset(nlohmann::json json, std::string fileName = {}) {
+    PresetInfo info{};
+    info.fileName = std::move(fileName);
+    info.isBuiltIn = json.value("isBuiltIn", false);
+    for (int i = PRESET_SECTION_SETTINGS; i < PRESET_SECTION_MAX; i++) {
+        info.apply[i] = json["blocks"].contains(blockInfo[i].names[1]);
+    }
+    info.presetValues = std::move(json);
+    return info;
+}
+
 void ParsePreset(nlohmann::json& json, std::string name) {
     try {
-        presets[json["presetName"]].presetValues = json;
-        presets[json["presetName"]].fileName = name;
-        if (json.contains("isBuiltIn")) {
-            presets[json["presetName"]].isBuiltIn = json["isBuiltIn"];
-        }
-        for (int i = 0; i < PRESET_SECTION_MAX; i++) {
-            if (presets[json["presetName"]].presetValues["blocks"].contains(blockInfo[i].names[1])) {
-                presets[json["presetName"]].apply[i] = true;
-            }
-        }
+        presets.insert_or_assign(json.at("presetName").get<std::string>(), ReadPreset(json, std::move(name)));
     } catch (...) {}
 }
 
 void LoadPresets() {
-    if (!presets.empty()) {
-        presets.clear();
-    }
+    presets.clear();
+    curatedPresets.clear();
     if (fs::exists(presetFolder)) {
         for (auto const& preset : fs::directory_iterator(presetFolder)) {
             try {
@@ -282,13 +343,12 @@ void LoadPresets() {
     // Register the curated presets after user and upstream archive presets.
     // They are embedded in this build, protected from in-menu edits/deletion,
     // and remain independent of the user's writable presets directory.
-    for (const char* presetJson : MoCuratedPresets::kJson) {
+    for (const auto& definition : MoCuratedPresets::kPresets) {
         try {
-            auto json = nlohmann::json::parse(presetJson);
-            std::string name = json.at("presetName").get<std::string>();
-            ParsePreset(json, name);
-            presets[name].isBuiltIn = true;
-            presets[name].isMoCurated = true;
+            auto info = ReadPreset(nlohmann::json::parse(definition.json));
+            info.isBuiltIn = true;
+            info.complementarySettings = std::string_view(definition.id) == "custom-settings";
+            curatedPresets.push_back({ definition, std::move(info) });
         } catch (const std::exception& e) {
             spdlog::error("Failed to load a Mo curated preset: {}", e.what());
         }
@@ -475,7 +535,7 @@ void PresetsCustomWidget(WidgetInfo& info) {
         }
         UIWidgets::PopStyleButton();
 
-        if (presets.empty()) {
+        if (presets.empty() && curatedPresets.empty()) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
@@ -485,63 +545,33 @@ void PresetsCustomWidget(WidgetInfo& info) {
             ImGui::PopFont();
             return;
         }
-        // Pin Mo's three curated presets above the alphabetically ordered remainder.
-        // This changes display order only; preset storage and application are untouched.
-        std::vector<decltype(presets)::iterator> orderedPresets;
-        orderedPresets.reserve(presets.size());
-        for (auto it = presets.begin(); it != presets.end(); ++it) {
-            orderedPresets.push_back(it);
-        }
-        const auto moPriority = [](const auto& entry) {
-            if (!entry->second.isMoCurated) {
-                return 3;
-            }
-            const auto& name = entry->first;
-            if (name.starts_with("Mo's Nostalgia+")) {
-                return 1;
-            }
-            if (name.starts_with("Mo's Vanilla+")) {
-                return 2;
-            }
-            if (name.starts_with("Mo's OG+")) {
-                return 0;
-            }
-            return 3;
-        };
-        std::sort(orderedPresets.begin(), orderedPresets.end(), [&](const auto& a, const auto& b) {
-            const int priorityA = moPriority(a);
-            const int priorityB = moPriority(b);
-            return priorityA != priorityB ? priorityA < priorityB : a->first < b->first;
-        });
-
-        for (auto presetIt : orderedPresets) {
-            auto& [name, info] = *presetIt;
-            if ((info.isMoCurated && hideMo) || (!info.isMoCurated && info.isBuiltIn && hideBuiltIn)) {
-                continue;
-            }
+        const auto drawPresetRow = [&](const char* id, const std::string& name, PresetInfo& info, bool customCopy) {
+            ImGui::PushID(id);
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
-            ImGui::Text("%s", name.c_str());
+            ImGui::Text("%s%s", name.c_str(), customCopy ? " (custom preset)" : "");
             for (int i = PRESET_SECTION_SETTINGS; i < PRESET_SECTION_MAX; i++) {
                 ImGui::TableNextColumn();
-                DrawSectionCheck(name, !info.presetValues["blocks"].contains(blockInfo[i].names[1]), &info.apply[i],
+                DrawSectionCheck(!info.presetValues["blocks"].contains(blockInfo[i].names[1]), &info.apply[i],
                                  blockInfo[i].names[1]);
             }
             ImGui::TableNextColumn();
             UIWidgets::PushStyleButton(THEME_COLOR);
             if (UIWidgets::Button(
-                    ("Apply##" + name).c_str(),
+                    "Apply",
                     UIWidgets::ButtonOptions({ { .disabled = (CVarGetInteger(CVAR_SETTING("DisableChanges"), 0) != 0),
                                                  .disabledTooltip = "Disabled because of race lockout" } })
                         .Padding({ 6.0f, 6.0f }))) {
-                applyPreset(name);
+                ApplyPreset(info);
             }
             UIWidgets::PopStyleButton();
-            ImGui::TableNextColumn();
-            UIWidgets::PushStyleButton(THEME_COLOR);
+
+            bool shouldDelete = false;
             if (!info.isBuiltIn) {
-                if (UIWidgets::Button(("Edit##" + name).c_str(), UIWidgets::ButtonOptions().Padding({ 6.0f, 6.0f }))) {
+                ImGui::TableNextColumn();
+                UIWidgets::PushStyleButton(THEME_COLOR);
+                if (UIWidgets::Button("Edit", UIWidgets::ButtonOptions().Padding({ 6.0f, 6.0f }))) {
                     std::copy(info.apply, info.apply + PRESET_SECTION_MAX, saveSection);
                     newPresetName = name;
                     oldPresetName = name;
@@ -549,15 +579,36 @@ void PresetsCustomWidget(WidgetInfo& info) {
                 UIWidgets::PopStyleButton();
                 ImGui::TableNextColumn();
                 UIWidgets::PushStyleButton(THEME_COLOR);
-                if (UIWidgets::Button(("Delete##" + name).c_str(),
-                                      UIWidgets::ButtonOptions().Padding({ 6.0f, 6.0f }))) {
-                    DeletePreset(info.fileName);
-                    UIWidgets::PopStyleButton();
-                    break;
-                }
+                shouldDelete = UIWidgets::Button("Delete", UIWidgets::ButtonOptions().Padding({ 6.0f, 6.0f }));
+                UIWidgets::PopStyleButton();
             }
-            UIWidgets::PopStyleButton();
+            ImGui::PopID();
+            return shouldDelete;
+        };
+
+        if (!hideMo) {
+            ImGui::PushID("MoCuratedPresets");
+            for (auto& curated : curatedPresets) {
+                drawPresetRow(curated.definition.id, curated.definition.displayName, curated.info, false);
+            }
+            ImGui::PopID();
         }
+
+        ImGui::PushID("OtherPresets");
+        for (auto& [name, info] : presets) {
+            if (info.isBuiltIn && hideBuiltIn) {
+                continue;
+            }
+            const bool customCopy = !info.isBuiltIn &&
+                std::any_of(curatedPresets.begin(), curatedPresets.end(), [&](const CuratedPreset& curated) {
+                    return name == curated.definition.displayName || curated.info.presetValues.at("presetName") == name;
+                });
+            if (drawPresetRow(name.c_str(), name, info, customCopy)) {
+                DeletePreset(info.fileName);
+                break;
+            }
+        }
+        ImGui::PopID();
 
         ImGui::EndTable();
     }

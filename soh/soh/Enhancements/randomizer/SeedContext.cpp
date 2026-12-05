@@ -1,4 +1,6 @@
+#include "soh/Enhancements/randomizer/LocalWorldWalletRules.h"
 #include "SeedContext.h"
+#include "LocalWorldShuffle.h"
 #include "static_data.h"
 #include "soh/OTRGlobals.h"
 #include "soh/Enhancements/item-tables/ItemTableManager.h"
@@ -74,6 +76,7 @@ std::shared_ptr<Context> Context::CreateInstance() {
 }
 
 std::shared_ptr<Context> Context::GetInstance() {
+    LocalWorldShuffle_WaitForSharedState();
     return mContext.lock();
 }
 
@@ -403,6 +406,7 @@ GetItemEntry Context::GetFinalGIEntry(const RandomizerCheck rc, const bool check
 }
 
 void Context::ParseSpoiler(const char* spoilerFileName) {
+    LocalWorldShuffle_WaitForSharedState();
     std::ifstream spoilerFileStream(SohUtils::Sanitize(spoilerFileName));
     if (!spoilerFileStream) {
         return;
@@ -651,3 +655,4 @@ void Context::SetSeed(const uint32_t seed) {
 // Compiled here so adding the mode needs no new CMake source entry.
 #include "LocalDungeonShuffle.inc"
 #include "LocalWorldShuffle.inc"
+#include "ProgressionInsurance.inc"

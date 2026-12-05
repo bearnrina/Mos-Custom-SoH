@@ -4,11 +4,13 @@
 #include "overlays/actors/ovl_Arms_Hook/z_arms_hook.h"
 #include "overlays/actors/ovl_En_Arrow/z_en_arrow.h"
 #include "overlays/actors/ovl_En_Part/z_en_part.h"
+#include "overlays/actors/ovl_En_Encount1/z_en_encount1.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "objects/gameplay_dangeon_keep/gameplay_dangeon_keep.h"
 #include "objects/object_bdoor/object_bdoor.h"
 #include "soh/ObjectExtension/ObjectExtension.h"
 #include "soh/ObjectExtension/ActorListIndex.h"
+#include "soh/Enhancements/NewGameConfig.h"
 #include "soh/frame_interpolation.h"
 #include "soh/Enhancements/cosmetics/cosmeticsTypes.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
@@ -1272,6 +1274,19 @@ void Actor_Init(Actor* actor, PlayState* play) {
 }
 
 void Actor_Destroy(Actor* actor, PlayState* play) {
+    if (play->sceneNum == SCENE_HYRULE_FIELD &&
+        (gSaveContext.ship.newGameConfig.enemyRulesVersion >= NEW_GAME_HYBRID_ENEMY_RULES_V66 &&
+         gSaveContext.ship.newGameConfig.enemyRulesVersion <= NEW_GAME_HYBRID_ENEMY_RULES_CURRENT) &&
+        (actor->id == ACTOR_EN_ENCOUNT1 || actor->id == ACTOR_EN_SKB || actor->id == ACTOR_EN_TITE ||
+         actor->id == ACTOR_EN_FIREFLY || actor->id == ACTOR_EN_WF || actor->id == ACTOR_EN_POH ||
+         actor->id == ACTOR_EN_DODOJR || actor->id == ACTOR_EN_REEBA ||
+         (NEW_GAME_USES_FIELD_POPULATION(gSaveContext.ship.newGameConfig.enemyRulesVersion) &&
+          (actor->id == ACTOR_EN_BB || actor->id == ACTOR_EN_ZF || actor->id == ACTOR_EN_GELDB ||
+           actor->id == ACTOR_EN_TORCH2 || actor->id == ACTOR_EN_IK)) ||
+         (gSaveContext.ship.newGameConfig.enemyRulesVersion >= NEW_GAME_HYBRID_ENEMY_RULES_V70 &&
+          (actor->id == ACTOR_EN_DODONGO || actor->id == ACTOR_EN_SKJ || actor->id == ACTOR_EN_TEST)))) {
+        EnEncount1_ReleaseLocalActors(actor, play);
+    }
     if (actor->destroy != NULL) {
         if (GameInteractor_ShouldActorDestroy(actor)) {
             actor->destroy(actor, play);
@@ -2603,14 +2618,38 @@ void Actor_UpdateAll(PlayState* play, ActorContext* actorCtx) {
     unkFlag = 0;
 
     if (play->numSetupActors != 0) {
+        extern s32 H1Lake_PlanActorEntries(PlayState* play, ActorEntry* replacements);
+        extern s32 H2Enemy_PlanActorEntries(PlayState* play, ActorEntry* replacements);
+        ActorEntry replacements[2];
+        ActorEntry bulkReplacements[UINT8_MAX];
+        const s32 replaceLakePair = H1Lake_PlanActorEntries(play, replacements);
+        const s32 replaceBulk = !replaceLakePair && H2Enemy_PlanActorEntries(play, bulkReplacements);
         actorEntry = &play->setupActorList[0];
-        for (i = 0; i < play->numSetupActors; i++) {
-            Actor* spawnedActor = Actor_SpawnEntry(&play->actorCtx, actorEntry++, play);
+        for (i = 0; i < play->numSetupActors; i++, actorEntry++) {
+            ActorEntry* entry = actorEntry;
+            if (replaceLakePair && (i == 3 || i == 19)) {
+                entry = &replacements[i == 19];
+            } else if (replaceBulk && (bulkReplacements[i].id != actorEntry->id ||
+                                       bulkReplacements[i].params != actorEntry->params)) {
+                entry = &bulkReplacements[i];
+            }
+            Actor* spawnedActor = Actor_SpawnEntry(&play->actorCtx, entry, play);
+            if (entry != actorEntry && replaceLakePair) {
+                LUSLOG_INFO("H1 Lake slot %d spawn actor=%d initialized=%d live=%d", i,
+                            spawnedActor ? spawnedActor->id : -1, spawnedActor && !spawnedActor->init,
+                            spawnedActor && spawnedActor->update);
+            } else if (entry != actorEntry) {
+                LUSLOG_INFO("H2 scene %d slot %d spawn actor=%d initialized=%d live=%d", play->sceneNum, i,
+                            spawnedActor ? spawnedActor->id : -1, spawnedActor && !spawnedActor->init,
+                            spawnedActor && spawnedActor->update);
+            }
 
             // #region SOH [ObjectExtension] ActorListIndex tracking
             SetActorListIndex(spawnedActor, (s16)i);
             // #endregion
         }
+        extern void SkulltulaShuffle_SupplementRoom(PlayState* play);
+        SkulltulaShuffle_SupplementRoom(play);
         play->numSetupActors = 0;
         GameInteractor_ExecuteOnSceneSpawnActors();
     }
@@ -2656,6 +2695,19 @@ void Actor_UpdateAll(PlayState* play, ActorContext* actorCtx) {
                         actor->init = NULL;
 
                         GameInteractor_ExecuteOnActorInit(actor);
+                        extern s32 H2Enemy_IsDiagnosticSlot(s16 scene, s16 room, s16 slot);
+                        const s16 index = GetActorListIndex(actor);
+                        if (play->sceneNum == SCENE_LAKE_HYLIA && IS_LOCAL_WORLD_SHUFFLE &&
+                            NewGameConfig_LakeDiagnostic()) {
+                            if (index == 3 || index == 19) {
+                                LUSLOG_INFO("H1 Lake slot %d deferred init actor=%d live=%d health=%d", index,
+                                            actor->id, actor->update != NULL, actor->colChkInfo.health);
+                            }
+                        } else if (index >= 0 && H2Enemy_IsDiagnosticSlot(play->sceneNum, actor->room, index)) {
+                            LUSLOG_INFO("H2 scene %d slot %d deferred init actor=%d live=%d health=%d",
+                                        play->sceneNum, index, actor->id, actor->update != NULL,
+                                        actor->colChkInfo.health);
+                        }
                     } else {
                         actor->init = NULL;
                         Actor_Kill(actor);

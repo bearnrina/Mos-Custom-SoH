@@ -1,3 +1,4 @@
+#include "mo_product_version.h"
 #include "SohMenu.h"
 #include "soh/Notification/Notification.h"
 #include "soh/Enhancements/enhancementTypes.h"
@@ -131,6 +132,10 @@ void SohMenu::AddMenuSettings() {
 
     // General - Settings
     AddWidget(path, "Menu Settings", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Popout Menu", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_SETTING("Menu.Popout"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip("Changes the menu display from overlay to windowed."));
     AddWidget(path, "Menu Theme", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_SETTING("Menu.Theme"))
         .RaceDisable(false)
@@ -272,13 +277,9 @@ void SohMenu::AddMenuSettings() {
     path.column = SECTION_COLUMN_2;
 
     AddWidget(path, "About", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Ship Of Harkinian", WIDGET_TEXT);
-    if (gGitCommitTag[0] != 0) {
-        AddWidget(path, gBuildVersion, WIDGET_TEXT);
-    } else {
-        AddWidget(path, ("Branch: " + std::string(gGitBranch)), WIDGET_TEXT);
-        AddWidget(path, ("Commit: " + std::string(gGitCommitHash)), WIDGET_TEXT);
-    }
+    AddWidget(path, MO_PRODUCT_TITLE, WIDGET_TEXT);
+    AddWidget(path, MO_PRODUCT_EDITION, WIDGET_TEXT);
+    AddWidget(path, "Upstream Ship of Harkinian " + std::string(gBuildVersion), WIDGET_TEXT);
     for (uint32_t i = 0; i < ResourceMgr_GetNumGameVersions(); i++) {
         AddWidget(path, GetGameVersionString(i), WIDGET_TEXT);
     }

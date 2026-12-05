@@ -1,6 +1,6 @@
 # Roadmap
 
-- **Qualified beta, pending publication · v0.3.0 Beta, Local Shuffle Edition** — Original and Master Quest layouts with Local Item Shuffle, Local Enemy Shuffle and Skulltula Shuffle.
+- **Current public beta · v0.3.0 Beta, Local Shuffle Edition** — Original and Master Quest layouts with Local Item Shuffle, Local Enemy Shuffle and Skulltula Shuffle.
 - **Future Shuffle Mode development** — Mixed Dungeon Layout, Local World Shuffle, Global World Shuffle, wider curated dungeon encounter variety, and gameplay and interface refinements. These features are planned work.
 - **v1.0.0** — completed Shuffle Mode.
 - **v2.0.0** — future Gregforce Edition.

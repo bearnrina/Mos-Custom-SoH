@@ -14,14 +14,12 @@ static bool MoAdjustableEnemyHealth_IsEligible(const Actor* actor) {
     switch (actor->id) {
         case ACTOR_EN_BILI:     // Biri (including spawned Biri)
         case ACTOR_EN_SB:       // Shell Blade
-        case ACTOR_EN_FIREFLY:  // Keese
         case ACTOR_EN_WF:       // Wolfos
         case ACTOR_EN_RD:       // ReDead / Gibdo
         case ACTOR_EN_TITE:     // Tektite
         case ACTOR_EN_MB:       // Moblin
         case ACTOR_EN_DODONGO:  // Dodongo
         case ACTOR_EN_BA:       // Bari
-        case ACTOR_EN_CROW:     // Guay
         case ACTOR_EN_BW:       // Torch Slug
         case ACTOR_EN_FZ:       // Freezard
         case ACTOR_EN_GOMA:     // Gohma Larva

@@ -27,6 +27,8 @@ extern "C" {
 s32 BombchuBag_IsEnabled(void);
 s32 BombchuBag_HasBag(void);
 s32 BombchuBag_GetCapacity(void);
+s32 BombchuBag_CanAcquireAmmo(s16 item);
+s32 BombchuBag_CanAcquireEntry(GetItemEntry entry);
 s32 BombchuBag_IsPickup(GetItemEntry entry);
 void BombchuBag_Give(u16 textId);
 s32 BombchuBag_IsSkulltulaRewardClaimed(s16 actorParams);

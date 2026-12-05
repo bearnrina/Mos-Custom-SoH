@@ -8,6 +8,9 @@
 #include <ship/Context.h>
 
 #include "debugSaveEditor.h"
+#include "soh/Enhancements/randomizer/BombchuBag.h"
+#include "soh/Enhancements/randomizer/ProgressionInsurance.h"
+#include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/randomizer/randomizer.h"
 #include "soh/Enhancements/randomizer/static_data.h"
 #include "soh/Enhancements/randomizer/item.h"
@@ -28,6 +31,7 @@ extern "C" {
 #include "macros.h"
 #include "message_data_static.h"
 extern PlayState* gPlayState;
+void Player_InitItemAction(PlayState* play, Player* player, s8 itemAction);
 }
 
 extern "C" MessageTableEntry* sGerMessageEntryTablePtr;
@@ -505,6 +509,25 @@ void DrawGeneralTab() {
         Inventory_ChangeUpgrade(UPG_WALLET, IS_RANDO ? WALLET_LEVEL_MAX : WALLET_LEVEL_MAX - 1);
         gSaveContext.rupees = CUR_CAPACITY(UPG_WALLET);
     }
+    ImGui::Spacing();
+    ImGui::BeginDisabled(!GameInteractor::IsSaveLoaded());
+    if (Button("Reset", ButtonOptions().Color(Colors::Red).Tooltip("Restore starting health, magic, wallet tier, and rupee balance"))) {
+        const auto& shuffle = gSaveContext.ship.localWorldShuffle;
+        const int hearts = IS_LOCAL_WORLD_SHUFFLE && shuffle.state == LOCAL_WORLD_SHUFFLE_READY
+                               ? std::clamp<int>(shuffle.startingHearts, 1, 5) : 3;
+        gSaveContext.healthCapacity = gSaveContext.health = 16 * hearts;
+        gSaveContext.healthAccumulator = 0;
+        gSaveContext.isDoubleDefenseAcquired = false;
+        gSaveContext.inventory.defenseHearts = 0;
+        gSaveContext.isMagicAcquired = gSaveContext.isDoubleMagicAcquired = false;
+        gSaveContext.magicLevel = gSaveContext.magic = 0;
+        gSaveContext.magicCapacity = 0;
+        gSaveContext.magicFillTarget = gSaveContext.magicTarget = 0;
+        gSaveContext.magicState = gSaveContext.prevMagicState = MAGIC_STATE_IDLE;
+        Inventory_ChangeUpgrade(UPG_WALLET, 0);
+        gSaveContext.rupees = gSaveContext.rupeeAccumulator = 0;
+    }
+    ImGui::EndDisabled();
     UIWidgets::EndCard();
 
     UIWidgets::BeginCard("identityCard");
@@ -1957,6 +1980,71 @@ void DrawUpgradeIcon(const std::string& categoryName, int32_t categoryId, const 
     ImGui::PopID();
 }
 
+static void ResetEquipmentCategory() {
+    const bool keepMasterSword = CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_MASTER) &&
+        (LINK_IS_ADULT || Flags_GetEventChkInf(EVENTCHKINF_PULLED_MASTER_SWORD_FROM_PEDESTAL));
+    const bool keepTheaterSword = ProgressionInsurance_OwnsLegacyTheaterSword(&gSaveContext);
+    gSaveContext.inventory.equipment = 0x1100;
+    if (keepMasterSword) gSaveContext.inventory.equipment |= OWNED_EQUIP_FLAG(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_MASTER);
+    if (keepTheaterSword) gSaveContext.inventory.equipment |= OWNED_EQUIP_FLAG(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_KOKIRI);
+
+    for (u8 item : { ITEM_SHIELD_DEKU, ITEM_SHIELD_HYLIAN, ITEM_TUNIC_GORON, ITEM_TUNIC_ZORA }) {
+        Inventory_SetEquipmentCount(&gSaveContext, item, 0);
+    }
+
+    const auto resetCapacity = [](s16 upgrade, u8 item) {
+        // A weapon or consumable that remains in Inventory needs its base capacity.
+        Inventory_ChangeUpgrade(upgrade, INV_CONTENT(item) != ITEM_NONE ? 1 : 0);
+        auto& ammo = gSaveContext.inventory.ammo[SLOT(item)];
+        ammo = static_cast<s8>(std::clamp<int>(ammo, 0, CUR_CAPACITY(upgrade)));
+    };
+    resetCapacity(UPG_BULLET_BAG, ITEM_SLINGSHOT);
+    resetCapacity(UPG_QUIVER, ITEM_BOW);
+    resetCapacity(UPG_BOMB_BAG, ITEM_BOMB);
+    resetCapacity(UPG_STICKS, ITEM_STICK);
+    resetCapacity(UPG_NUTS, ITEM_NUT);
+    Inventory_ChangeUpgrade(UPG_SCALE, 0);
+    Inventory_ChangeUpgrade(UPG_STRENGTH, 0);
+    Inventory_ChangeUpgrade(UPG_WALLET, 0);
+    gSaveContext.rupees = static_cast<s16>(std::clamp<int>(gSaveContext.rupees, 0, CUR_CAPACITY(UPG_WALLET)));
+    gSaveContext.rupeeAccumulator = 0;
+
+    const auto resetLoadout = [&](ItemEquips& loadout, bool adult) {
+        loadout.equipment = 0x1100;
+        loadout.buttonItems[0] = ITEM_NONE;
+        if (adult && keepMasterSword) {
+            loadout.equipment |= EQUIP_INV_SWORD_MASTER + 1;
+            loadout.buttonItems[0] = ITEM_SWORD_MASTER;
+        } else if (!adult && keepTheaterSword) {
+            loadout.equipment |= EQUIP_INV_SWORD_KOKIRI + 1;
+            loadout.buttonItems[0] = ITEM_SWORD_KOKIRI;
+        }
+        for (size_t i = 1; i < ARRAY_COUNT(loadout.buttonItems); ++i) {
+            const auto item = loadout.buttonItems[i];
+            if ((item >= ITEM_SHIELD_DEKU && item <= ITEM_SHIELD_MIRROR) ||
+                item == ITEM_TUNIC_GORON || item == ITEM_TUNIC_ZORA ||
+                item == ITEM_BOOTS_IRON || item == ITEM_BOOTS_HOVER) {
+                loadout.buttonItems[i] = ITEM_NONE;
+                loadout.cButtonSlots[i - 1] = SLOT_NONE;
+            }
+        }
+    };
+    resetLoadout(gSaveContext.childEquips, false);
+    resetLoadout(gSaveContext.adultEquips, true);
+    resetLoadout(gSaveContext.equips, LINK_IS_ADULT);
+    if (Player* player = GET_PLAYER(gPlayState)) {
+        if (player->heldItemAction >= PLAYER_IA_SWORD_MASTER && player->heldItemAction <= PLAYER_IA_SWORD_BIGGORON) {
+            player->heldItemId = ITEM_NONE;
+            player->nextModelGroup = Player_ActionToModelGroup(player, PLAYER_IA_NONE);
+            Player_InitItemAction(gPlayState, player, PLAYER_IA_NONE);
+        }
+        Player_SetEquipmentData(gPlayState, player);
+        if (gSaveContext.equips.buttonItems[0] != ITEM_NONE) {
+            Interface_LoadItemIcon1(gPlayState, 0);
+        }
+    }
+}
+
 void DrawEquipmentTab() {
     auto gui = std::dynamic_pointer_cast<Fast::Fast3dGui>(Ship::Context::GetRawInstance()->GetWindow()->GetGui());
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 3.0f);
@@ -1972,6 +2060,11 @@ void DrawEquipmentTab() {
     if (Button("Give All", ButtonOptions().Color(Colors::Green).Tooltip("Grant equipment and maximum upgrades"))) {
         // Ownership bits for four swords, three shields, three tunics, and three boots.
         gSaveContext.inventory.equipment |= 0x777F;
+        for (const u8 item : { ITEM_SHIELD_DEKU, ITEM_SHIELD_HYLIAN, ITEM_TUNIC_GORON, ITEM_TUNIC_ZORA }) {
+            if (Inventory_GetEquipmentCount(&gSaveContext, item) == 0) {
+                Inventory_SetEquipmentCount(&gSaveContext, item, 1);
+            }
+        }
         Inventory_ChangeUpgrade(UPG_BULLET_BAG, 3);
         Inventory_ChangeUpgrade(UPG_QUIVER, 3);
         Inventory_ChangeUpgrade(UPG_BOMB_BAG, 3);
@@ -1980,7 +2073,24 @@ void DrawEquipmentTab() {
         Inventory_ChangeUpgrade(UPG_WALLET, IS_RANDO ? WALLET_LEVEL_MAX : WALLET_LEVEL_MAX - 1);
         Inventory_ChangeUpgrade(UPG_STICKS, 3);
         Inventory_ChangeUpgrade(UPG_NUTS, 3);
+        if (IS_RANDO) {
+            auto& rando = *OTRGlobals::Instance->gRandoContext;
+            const auto& setting = rando.GetOption(RSK_BOMBCHU_BAG);
+            if ((setting.Is(RO_BOMBCHU_BAG_SINGLE) && INV_CONTENT(ITEM_BOMBCHU) == ITEM_NONE) ||
+                (setting.Is(RO_BOMBCHU_BAG_PROGRESSIVE) &&
+                 gSaveContext.ship.quest.data.randomizer.bombchuUpgradeLevel == 0)) {
+                rando.HandleGetBombchuBag();
+            }
+        } else {
+            BombchuBag_Give(TEXT_BOMBCHU_BAG_SHOP_PICKUP);
+        }
     }
+    ImGui::Spacing();
+    ImGui::BeginDisabled(!GameInteractor::IsSaveLoaded());
+    if (Button("Reset", ButtonOptions().Color(Colors::Red).Tooltip("Reset equipment and upgrades, retaining valid starting gear and Bombchu Bag history"))) {
+        ResetEquipmentCategory();
+    }
+    ImGui::EndDisabled();
     UIWidgets::EndCard();
 
     UIWidgets::BeginCard("equipmentCard", 0); // Force to column 0
@@ -2034,7 +2144,9 @@ void DrawEquipmentTab() {
             ImGui::ImageButton(entry.name.c_str(), gui->GetTextureByName(hasEquip ? entry.name : entry.nameFaded),
                                ImVec2(IMAGE_SIZE, IMAGE_SIZE), ImVec2(0, 0), ImVec2(1, 1));
         if (ret) {
-            if (hasEquip) {
+            if (Inventory_EquipmentStackMask(entry.id)) {
+                Inventory_EditEquipmentCount(gPlayState, entry.id, hasEquip ? 0 : 1);
+            } else if (hasEquip) {
                 gSaveContext.inventory.equipment &= ~bitMask;
             } else {
                 gSaveContext.inventory.equipment |= bitMask;
@@ -2057,6 +2169,23 @@ void DrawEquipmentTab() {
     }
 
     UIWidgets::EndCard();
+
+    if (Inventory_EquipmentStacksEnabled()) {
+        UIWidgets::BeginCard("equipmentCountsCard", 0);
+        constexpr u8 equipmentItems[] = { ITEM_SHIELD_DEKU, ITEM_SHIELD_HYLIAN, ITEM_TUNIC_GORON, ITEM_TUNIC_ZORA };
+        for (u8 item : equipmentItems) {
+            ImGui::PushID(static_cast<int>(item));
+            int quantity = Inventory_GetEquipmentCount(&gSaveContext, item);
+            if (ImGui::InputInt("##EquipmentQuantity", &quantity, 1, 10,
+                                ImGuiInputTextFlags_EnterReturnsTrue) && quantity >= 0 && quantity <= UINT16_MAX) {
+                Inventory_EditEquipmentCount(gPlayState, item, static_cast<u16>(quantity));
+            }
+            ImGui::SameLine();
+            ImGui::TextUnformatted(GetItemDisplayName(item));
+            ImGui::PopID();
+        }
+        UIWidgets::EndCard();
+    }
 
     UIWidgets::BeginCard("upgradesCard", 0); // Force to column 0 (under Equipment)
     ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "Upgrades");
@@ -2346,6 +2475,23 @@ void DrawQuestStatusTab() {
         gSaveContext.inventory.gsTokens = 100;
         // Keep partial-heart progress unchanged; four pieces are represented by a full heart.
     }
+    ImGui::Spacing();
+    ImGui::BeginDisabled(!GameInteractor::IsSaveLoaded());
+    if (Button("Reset", ButtonOptions().Color(Colors::Red).Tooltip("Clear displayed quest items, songs, and token count"))) {
+        for (int32_t i = QUEST_MEDALLION_FOREST; i <= QUEST_MEDALLION_LIGHT; ++i) {
+            gSaveContext.inventory.questItems &= ~(1u << i);
+        }
+        for (int32_t i = QUEST_KOKIRI_EMERALD; i <= QUEST_ZORA_SAPPHIRE; ++i) {
+            gSaveContext.inventory.questItems &= ~(1u << i);
+        }
+        gSaveContext.inventory.questItems &= ~((1u << QUEST_STONE_OF_AGONY) |
+                                              (1u << QUEST_GERUDO_CARD) | (1u << QUEST_SKULL_TOKEN));
+        for (const auto& [quest, entry] : songMapping) {
+            gSaveContext.inventory.questItems &= ~(1u << entry.id);
+        }
+        gSaveContext.inventory.gsTokens = 0;
+    }
+    ImGui::EndDisabled();
     UIWidgets::EndCard();
 
     UIWidgets::BeginCard("medallionsStonesCard");
@@ -2490,6 +2636,28 @@ void DrawDungeonItemsTab() {
             }
         }
     }
+    ImGui::Spacing();
+    ImGui::BeginDisabled(!GameInteractor::IsSaveLoaded());
+    if (Button("Reset", ButtonOptions().Color(Colors::Red).Tooltip("Clear dungeon items and carried keys while retaining purchased Key Rings and stages"))) {
+        for (int32_t dungeonIndex = SCENE_DEKU_TREE; dungeonIndex <= SCENE_INSIDE_GANONS_CASTLE; ++dungeonIndex) {
+            if (dungeonIndex == SCENE_DEKU_TREE_BOSS || dungeonIndex == SCENE_DODONGOS_CAVERN_BOSS ||
+                dungeonIndex == SCENE_JABU_JABU_BOSS || dungeonIndex == SCENE_FOREST_TEMPLE_BOSS ||
+                dungeonIndex == SCENE_FIRE_TEMPLE_BOSS || dungeonIndex == SCENE_WATER_TEMPLE_BOSS ||
+                dungeonIndex == SCENE_SPIRIT_TEMPLE_BOSS || dungeonIndex == SCENE_SHADOW_TEMPLE_BOSS ||
+                dungeonIndex == SCENE_GANONDORF_BOSS || dungeonIndex == SCENE_GANON_BOSS || dungeonIndex == 0x0C) {
+                continue;
+            }
+            auto& items = gSaveContext.inventory.dungeonItems[dungeonIndex];
+            items &= ~((1u << (ITEM_DUNGEON_MAP - ITEM_KEY_BOSS)) | (1u << (ITEM_COMPASS - ITEM_KEY_BOSS)));
+            if (DungeonHasBossKey(dungeonIndex)) items &= ~1u;
+            if (GetMaxKeysForDungeon(dungeonIndex) > 0) {
+                gSaveContext.inventory.dungeonKeys[dungeonIndex] = -1;
+                gSaveContext.ship.stats.dungeonKeys[dungeonIndex] = 0;
+                gSaveContext.ship.collectedSmallKeys[dungeonIndex] = 0;
+            }
+        }
+    }
+    ImGui::EndDisabled();
     UIWidgets::EndCard();
 
     // All dungeons from Deku Tree to Ganon's Castle (skip boss scenes)
@@ -2562,6 +2730,8 @@ void DrawDungeonItemsTab() {
                 if (ImGui::SliderScalar(keySliderId.c_str(), ImGuiDataType_S8, &keys, &negOne, &maxKeys, "Count: %d")) {
                     gSaveContext.inventory.dungeonKeys[dungeonIndex] = keys;
                     gSaveContext.ship.stats.dungeonKeys[dungeonIndex] = keys;
+                    auto& collected = gSaveContext.ship.collectedSmallKeys[dungeonIndex];
+                    collected = static_cast<u8>(std::min<int>(collected, std::max<int>(keys, 0)));
                 }
                 PopStyleInput();
                 ImGui::PopItemWidth();
@@ -2816,6 +2986,13 @@ void ResetBaseOptions() {
         .ComponentAlignment(ComponentAlignments::Left)
         .LabelPosition(LabelPositions::Near)
         .Tooltip("");
+}
+
+void SaveEditorWindow::Draw() {
+    // Suppress the window without changing its saved open state.
+    if (!CVarGetInteger(CVAR_ENHANCEMENT("FraudProtection"), 0)) {
+        GuiWindow::Draw();
+    }
 }
 
 void SaveEditorWindow::DrawElement() {

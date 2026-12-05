@@ -9,6 +9,7 @@
 #include <ship/Context.h>
 
 #include "randomizer.h"
+#include "GoronKeyRingsShop.h"
 #include "LocalWorldShuffle.h"
 #include "3drando/menu.hpp"
 #include "soh/ResourceManagerHelpers.h"
@@ -1340,9 +1341,12 @@ extern "C" u16 Randomizer_Item_Give(PlayState* play, GetItemEntry giEntry) {
             gSaveContext.ship.stats.dungeonKeys[mapIndex]++;
             if (gSaveContext.inventory.dungeonKeys[mapIndex] < 0) {
                 gSaveContext.inventory.dungeonKeys[mapIndex] = 1;
-            } else {
+            } else if (IS_RANDO || gSaveContext.inventory.dungeonKeys[mapIndex] < INT8_MAX) {
                 gSaveContext.inventory.dungeonKeys[mapIndex]++;
+            } else {
+                return Return_Item_Entry(giEntry, RG_NONE);
             }
+            GoronKeyRingsShop_RecordCollectedKey(mapIndex);
             return Return_Item_Entry(giEntry, RG_NONE);
         }
 

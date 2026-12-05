@@ -1,5 +1,8 @@
 // Included after LocalDungeonShuffle.inc by SeedContext.cpp; shares graph restoration helpers.
+#include "soh/Enhancements/randomizer/BombchuBag.h"
 #include "LocalWorldShuffle.h"
+#include "ProgressionInsurance.h"
+#include "../NewGameConfig.h"
 #include "ForestSwordQuest.h"
 #include "soh/SohGui/SohGui.hpp"
 #include "soh/SaveManager.h"
@@ -13,6 +16,7 @@
 #include <array>
 #include <future>
 #include <chrono>
+#include <optional>
 
 static void RegisterLocalWorldLockedChestMessage() {
     COND_ID_HOOK(OnOpenText, TEXT_LOCAL_WORLD_LOCKED_CHEST, true,
@@ -35,6 +39,7 @@ namespace {
 thread_local Rando::Context* localWorldLogicContext = nullptr;
 thread_local const std::set<RandomizerCheck>* localWorldLogicChecks = nullptr;
 thread_local bool localWorldEnforceLogicAge = false;
+thread_local u16 localWorldGenerationRules = NEW_GAME_LOCAL_WORLD_RULES_V1;
 
 // These are the techniques already supported by this mode's reachability search.
 // The general glitch framework remains disabled.
@@ -311,6 +316,7 @@ bool LocalWorldItemAgeAllowed(RandomizerGet item, bool adult) {
 }
 
 bool LocalWorldChildDistrict(const Rando::Location& location) {
+    if (location.GetRandomizerCheck() == RC_LOCAL_WORLD_DEKU_THEATER_CHEST) return true;
     // Child dungeons belong to their parent districts; availability is checked
     // separately by the child-only logic search. No Hyrule Field or Lake Hylia.
     switch (location.GetArea()) {
@@ -377,7 +383,14 @@ constexpr std::array<u16, LOCAL_WORLD_NPC_REPEAT_PRIZE_COUNT> localWorldNativeRe
 
 // Separate base equipment from capacity rewards and exact upgrade identities.
 // Legacy physical placements retain their version 3 item IDs when NPC prizes are off.
-RandomizerGet LocalWorldNativeItem(const Rando::Location& location, bool npcPrizesEnabled = false) {
+RandomizerGet LocalWorldNativeItem(const Rando::Location& location, bool npcPrizesEnabled = false,
+                                  u16 rules = NEW_GAME_LOCAL_WORLD_RULES_V1) {
+    // This MQ chest's actor encodes GI_KEY_SMALL, although the shared
+    // Randomizer table lists a green rupee. Keep historical Local seeds intact.
+    if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V6 &&
+        location.GetRandomizerCheck() == RC_GERUDO_TRAINING_GROUND_MQ_UNDERWATER_SILVER_RUPEE_CHEST) {
+        return RG_GERUDO_TRAINING_GROUND_SMALL_KEY;
+    }
     if (npcPrizesEnabled) {
         switch (location.GetRandomizerCheck()) {
             case RC_DEKU_TREE_SLINGSHOT_CHEST:
@@ -434,10 +447,83 @@ bool LocalWorldMajorItemRegion(const Rando::Location& location, RandomizerGet it
     }
 }
 
-bool LocalWorldPlacementAllowed(RandomizerCheck check, RandomizerGet item, bool childAccessible, bool adultAccessible) {
+bool LocalWorldKeyRing(RandomizerGet item) {
+    return item >= RG_FOREST_TEMPLE_KEY_RING && item <= RG_TREASURE_GAME_KEY_RING;
+}
+
+RandomizerCheckArea LocalWorldSmallKeyDungeon(RandomizerGet item) {
+    switch (item) {
+        case RG_FOREST_TEMPLE_SMALL_KEY: return RCAREA_FOREST_TEMPLE;
+        case RG_FIRE_TEMPLE_SMALL_KEY: return RCAREA_FIRE_TEMPLE;
+        case RG_WATER_TEMPLE_SMALL_KEY: return RCAREA_WATER_TEMPLE;
+        case RG_SHADOW_TEMPLE_SMALL_KEY: return RCAREA_SHADOW_TEMPLE;
+        case RG_SPIRIT_TEMPLE_SMALL_KEY: return RCAREA_SPIRIT_TEMPLE;
+        case RG_BOTTOM_OF_THE_WELL_SMALL_KEY: return RCAREA_BOTTOM_OF_THE_WELL;
+        case RG_GERUDO_TRAINING_GROUND_SMALL_KEY: return RCAREA_GERUDO_TRAINING_GROUND;
+        case RG_GANONS_CASTLE_SMALL_KEY: return RCAREA_GANONS_CASTLE;
+        default: return RCAREA_INVALID;
+    }
+}
+
+bool LocalWorldBossKey(RandomizerGet item) {
+    return item >= RG_FOREST_TEMPLE_BOSS_KEY && item <= RG_GANONS_CASTLE_BOSS_KEY;
+}
+
+bool LocalWorldBossKeyRegion(RandomizerCheckArea area, RandomizerGet item) {
+    switch (item) {
+        case RG_FOREST_TEMPLE_BOSS_KEY:
+            return area == RCAREA_FOREST_TEMPLE || area == RCAREA_KOKIRI_FOREST ||
+                   area == RCAREA_LOST_WOODS || area == RCAREA_SACRED_FOREST_MEADOW;
+        case RG_FIRE_TEMPLE_BOSS_KEY:
+            return area == RCAREA_FIRE_TEMPLE || area == RCAREA_DEATH_MOUNTAIN_TRAIL ||
+                   area == RCAREA_GORON_CITY || area == RCAREA_DEATH_MOUNTAIN_CRATER;
+        case RG_WATER_TEMPLE_BOSS_KEY:
+            return area == RCAREA_WATER_TEMPLE || area == RCAREA_ZORAS_RIVER ||
+                   area == RCAREA_ZORAS_DOMAIN || area == RCAREA_ZORAS_FOUNTAIN || area == RCAREA_LAKE_HYLIA;
+        case RG_SHADOW_TEMPLE_BOSS_KEY:
+            return area == RCAREA_SHADOW_TEMPLE || area == RCAREA_KAKARIKO_VILLAGE || area == RCAREA_GRAVEYARD;
+        case RG_SPIRIT_TEMPLE_BOSS_KEY:
+            return area == RCAREA_SPIRIT_TEMPLE || area == RCAREA_GERUDO_VALLEY ||
+                   area == RCAREA_GERUDO_FORTRESS || area == RCAREA_WASTELAND || area == RCAREA_DESERT_COLOSSUS;
+        case RG_GANONS_CASTLE_BOSS_KEY:
+            return area == RCAREA_GANONS_CASTLE;
+        default:
+            return true;
+    }
+}
+
+bool LocalWorldDungeonKey(RandomizerGet item) {
+    return LocalWorldSmallKeyDungeon(item) != RCAREA_INVALID || LocalWorldBossKey(item);
+}
+
+bool LocalWorldWalletCheck(RandomizerCheck check, u16 rules) {
+    if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V5 &&
+        (check == RC_KF_KOKIRI_SWORD_CHEST || check == RC_LOCAL_WORLD_DEKU_THEATER_CHEST)) return true;
+    // These eligible chests are accessible from the child start without money or equipment.
+    return check == RC_KF_MIDOS_TOP_LEFT_CHEST || check == RC_KF_MIDOS_TOP_RIGHT_CHEST ||
+           check == RC_KF_MIDOS_BOTTOM_RIGHT_CHEST;
+}
+
+bool LocalWorldPlacementAllowed(RandomizerCheck check, RandomizerGet item, bool childAccessible, bool adultAccessible, u16 rules) {
+    if (item == RG_CHILD_WALLET) return childAccessible && LocalWorldWalletCheck(check, rules);
     const auto& location = *Rando::StaticData::GetLocation(check);
-    const auto category = LocalWorldCategory(item);
-    const auto nativeCategory = LocalWorldCategory(LocalWorldNativeItem(location));
+    if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V6) {
+        const auto dungeon = LocalWorldSmallKeyDungeon(item);
+        if (LocalWorldKeyRing(item) || item == RG_GERUDO_FORTRESS_SMALL_KEY ||
+            (dungeon != RCAREA_INVALID && location.GetArea() != dungeon) ||
+            !LocalWorldBossKeyRegion(location.GetArea(), item) ||
+            (LocalWorldDungeonKey(item) && LocalWorldMinigame(check))) return false;
+    }
+    const auto placementCategory = [rules](RandomizerGet reward) {
+        // The Training Ground key must be able to exchange with the ammunition
+        // and rupee chests on its route. Other Rewards keep their original pool.
+        if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V6 && reward == RG_GERUDO_TRAINING_GROUND_SMALL_KEY) {
+            return LocalWorldItemCategory::Quest;
+        }
+        return LocalWorldCategory(reward);
+    };
+    const auto category = placementCategory(item);
+    const auto nativeCategory = placementCategory(LocalWorldNativeItem(location, false, rules));
     // Quest items may use any eligible chest/permanent pickup. Allow displaced
     // Rewards/Perishables in native Quest slots while retaining their other pools.
     // NPC minigames remain category-restricted below.
@@ -497,7 +583,14 @@ bool IsLocalWorldBiggoronItem(RandomizerGet item) {
     }
 }
 
-bool IsLocalWorldLocation(const Rando::Location& location, bool forestSwordQuest, bool npcPrizesEnabled) {
+bool IsLocalWorldLocation(const Rando::Location& location, bool forestSwordQuest, bool npcPrizesEnabled, u16 rules) {
+    if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V3) {
+        if (location.GetRandomizerCheck() == RC_LOCAL_WORLD_DEKU_THEATER_CHEST) return true;
+        if (rules < NEW_GAME_LOCAL_WORLD_RULES_V6 &&
+            (LocalWorldBossKey(location.GetVanillaItem()) || location.GetRCType() == RCTYPE_BOSS_KEY ||
+             location.GetRCType() == RCTYPE_GANON_BOSS_KEY)) return false;
+    }
+    if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V6 && LocalWorldKeyRing(location.GetVanillaItem())) return false;
     if (LocalWorldFixedStoryItem(location.GetVanillaItem()) ||
         location.GetRCType() == RCTYPE_ADULT_TRADE || IsLocalWorldBiggoronItem(location.GetVanillaItem()) ||
         location.GetVanillaItem() == RG_GREG_RUPEE ||
@@ -506,7 +599,8 @@ bool IsLocalWorldLocation(const Rando::Location& location, bool forestSwordQuest
         location.GetVanillaItem() == RG_GERUDO_FORTRESS_SMALL_KEY ||
         location.GetRandomizerCheck() == RC_UNKNOWN_CHECK || location.GetVanillaItem() == RG_NONE ||
         location.GetScene() == SCENE_TREASURE_BOX_SHOP || location.GetScene() == SCENE_GROTTOS ||
-        (forestSwordQuest && location.GetRandomizerCheck() == RC_KF_KOKIRI_SWORD_CHEST)) {
+        (forestSwordQuest && rules < NEW_GAME_LOCAL_WORLD_RULES_V4 &&
+         location.GetRandomizerCheck() == RC_KF_KOKIRI_SWORD_CHEST)) {
         return false; // Keep grottos, chest-game prizes and the fixed Forest Sword wallet out of the pool.
     }
     if (LocalWorldNpcMinigame(location.GetRandomizerCheck())) {
@@ -540,12 +634,13 @@ extern "C" GetItemEntry LocalWorldShuffle_ResolveUpgrade(GetItemEntry entry) {
         {UPG_STRENGTH, 0, {GI_BRACELET, GI_GAUNTLETS_SILVER, GI_GAUNTLETS_GOLD}},
         {UPG_WALLET, 0, {GI_WALLET_ADULT, GI_WALLET_GIANT}},
         {UPG_QUIVER, 0, {GI_BOW, GI_QUIVER_40, GI_QUIVER_50}},
-        {UPG_BULLET_BAG, 0, {GI_BULLET_BAG_30, GI_BULLET_BAG_40, GI_BULLET_BAG_50}},
+        {UPG_BULLET_BAG, 0, {GI_SLINGSHOT, GI_BULLET_BAG_40, GI_BULLET_BAG_50}},
         {UPG_BOMB_BAG, 0, {GI_BOMB_BAG_20, GI_BOMB_BAG_30, GI_BOMB_BAG_40}},
         {UPG_STICKS, 1, {GI_STICK_UPGRADE_20, GI_STICK_UPGRADE_30}},
         {UPG_NUTS, 1, {GI_NUT_UPGRADE_30, GI_NUT_UPGRADE_40}},
     };
-    s16 actual = entry.getItemId;
+    // Tier zero must give the weapon, so an upgrade found first can establish insurance ownership.
+    s16 actual = entry.getItemId == GI_BULLET_BAG_30 ? GI_SLINGSHOT : entry.getItemId;
     for (const auto& family : families) {
         if (std::find(family.items.begin(), family.items.end(), actual) == family.items.end()) continue;
         const int level = CUR_UPG_VALUE(family.upgrade);
@@ -559,6 +654,8 @@ extern "C" GetItemEntry LocalWorldShuffle_ResolveUpgrade(GetItemEntry entry) {
     if (actual == entry.getItemId) return entry;
     auto resolved = ItemTableManager::Instance->RetrieveItemEntry(MOD_NONE, actual);
     resolved.getItemFrom = entry.getItemFrom;
+    resolved.insuranceCheck = entry.insuranceCheck;
+    if (entry.insuranceCheck) resolved.field |= 0x80;
     return resolved;
 }
 
@@ -644,18 +741,16 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result) {
         region.scene = SCENE_ID_MAX;
         region.timePass = false;
     }
-    for (size_t i = 0; i < RR_MAX; ++i) {
-        SwapLocalShuffleRegion(areaTable[i], (*graph)[i]);
-    }
+    // Allocate/copy before touching shared state; an allocation failure must leave it intact.
+    auto originalSpiritData = Region::spiritLogicData;
     std::vector<EventAccess> originalGrottoEvents;
-    originalGrottoEvents.swap(grottoEvents);
-    std::map<RandomizerRegion, SpiritLogicData> originalSpiritData;
-    originalSpiritData = Region::spiritLogicData; // Keep fixed access callbacks available during validation.
     std::shared_ptr<Context> simulation;
+    bool sharedStateSwapped = false;
     auto* savedLogicContext = localWorldLogicContext;
     auto* savedLogicChecks = localWorldLogicChecks;
     const bool savedEnforceAge = localWorldEnforceLogicAge;
     LocalShuffleRestore restore{[&]() {
+        if (!sharedStateSwapped) return;
         localWorldLogicContext = savedLogicContext;
         localWorldLogicChecks = savedLogicChecks;
         localWorldEnforceLogicAge = savedEnforceAge;
@@ -678,6 +773,12 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result) {
         originalSpiritData.swap(Region::spiritLogicData);
     }};
 
+    // Install even the allocating std::function guard before any shared mutation.
+    for (size_t i = 0; i < RR_MAX; ++i) {
+        SwapLocalShuffleRegion(areaTable[i], (*graph)[i]);
+    }
+    originalGrottoEvents.swap(grottoEvents);
+    sharedStateSwapped = true;
     try {
         simulation = std::make_shared<Context>();
         mContext = simulation;
@@ -713,39 +814,54 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result) {
                 continue;
             }
             const auto check = location.GetRandomizerCheck();
-            simulation->GetItemLocation(check)->SetPlacedItem(LocalWorldNativeItem(location, result.npcPrizesEnabled != 0));
-            if (IsLocalWorldLocation(location, result.forestSwordQuest != 0, result.npcPrizesEnabled != 0)) {
+            simulation->GetItemLocation(check)->SetPlacedItem(LocalWorldNativeItem(location, result.npcPrizesEnabled != 0, localWorldGenerationRules));
+            if (IsLocalWorldLocation(location, result.forestSwordQuest != 0, result.npcPrizesEnabled != 0,
+                                     localWorldGenerationRules)) {
                 if (!LocalWorldNpcMinigame(check) && location.GetActorID() != ACTOR_ID_MAX &&
                     !identities.emplace(location.GetActorID(), location.GetScene(), location.GetActorParams()).second) {
                     SPDLOG_ERROR("Local world shuffle: ambiguous source {}", location.GetName());
                     return false;
                 }
                 checks.push_back(check);
-                rewards.push_back(LocalWorldNativeItem(location, result.npcPrizesEnabled != 0));
+                rewards.push_back(localWorldGenerationRules >= NEW_GAME_LOCAL_WORLD_RULES_V4 &&
+                                          check == RC_KF_KOKIRI_SWORD_CHEST
+                                      ? RG_CHILD_WALLET : LocalWorldNativeItem(location, result.npcPrizesEnabled != 0, localWorldGenerationRules));
                 // Optional pickups may be inaccessible; validate completion below.
             }
+        }
+        const bool shuffledTheater = localWorldGenerationRules >= NEW_GAME_LOCAL_WORLD_RULES_V3;
+        const bool shuffledWallet = localWorldGenerationRules >= NEW_GAME_LOCAL_WORLD_RULES_V4;
+        if (shuffledTheater) {
+            checks.push_back(RC_LOCAL_WORLD_DEKU_THEATER_CHEST);
+            rewards.push_back(RG_KOKIRI_SWORD);
+            simulation->GetItemLocation(RC_LOCAL_WORLD_DEKU_THEATER_CHEST)->SetPlacedItem(RG_KOKIRI_SWORD);
         }
         if (checks.empty() || checks.size() > LOCAL_WORLD_SHUFFLE_MAX_CHECKS) {
             return false;
         }
         if (result.forestSwordQuest) {
-            // Keep the wallet in the original sword chest and the sword in the
-            // unchanged Deku Theater grotto. Reuse the otherwise empty pocket
-            // check only inside this temporary simulation; never persist it as a placement.
+            // Older rules use fixed quest rewards. The pocket stands in for the
+            // pre-rules-3 Theater chest only during progression simulation.
             simulation->GetOption(RSK_SHUFFLE_CHILD_WALLET).Set(RO_GENERIC_ON);
-            simulation->GetItemLocation(RC_KF_KOKIRI_SWORD_CHEST)->SetPlacedItem(RG_CHILD_WALLET);
-            simulation->GetItemLocation(RC_LINKS_POCKET)->SetPlacedItem(RG_KOKIRI_SWORD);
+            if (!shuffledWallet) {
+                simulation->GetItemLocation(RC_KF_KOKIRI_SWORD_CHEST)->SetPlacedItem(RG_CHILD_WALLET);
+            }
+            if (!shuffledTheater) {
+                simulation->GetItemLocation(RC_LINKS_POCKET)->SetPlacedItem(RG_KOKIRI_SWORD);
+            }
+            // The real pocket is not an item source in this simulation.
             for (auto& region : areaTable) {
                 auto& locations = region.locations;
                 locations.erase(std::remove_if(locations.begin(), locations.end(), [](const LocationAccess& access) {
                     return access.GetLocation() == RC_LINKS_POCKET;
                 }), locations.end());
             }
-            areaTable[RR_DEKU_THEATER].locations.emplace_back(RC_LINKS_POCKET, []() {
+            const auto theater = shuffledTheater ? RC_LOCAL_WORLD_DEKU_THEATER_CHEST : RC_LINKS_POCKET;
+            areaTable[RR_DEKU_THEATER].locations.emplace_back(theater, []() {
                 return ::logic->CanOpenLargeChest();
             });
-            required.push_back(RC_KF_KOKIRI_SWORD_CHEST);
-            required.push_back(RC_LINKS_POCKET);
+            if (!shuffledWallet) required.push_back(RC_KF_KOKIRI_SWORD_CHEST);
+            if (!shuffledTheater) required.push_back(RC_LINKS_POCKET);
         }
         // Validate unchanged NPC rewards too: a reachable chest alone is not completion.
         for (auto boss : StaticData::dungeonRewardLocations) {
@@ -756,8 +872,8 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result) {
         localWorldLogicContext = simulation.get();
         localWorldLogicChecks = &shuffledChecks;
         std::set<RandomizerCheck> possibleAsAdult;
-        auto searchWorld = [&](bool childOnly, bool assumeInventory) {
-            localWorldEnforceLogicAge = !assumeInventory;
+        auto searchWorld = [&](bool childOnly, bool assumeInventory, bool ignorePlacementAge = false) {
+            localWorldEnforceLogicAge = !assumeInventory && !ignorePlacementAge;
             simulation->GetLogic()->Reset();
             Regions::AccessReset();
             simulation->LocationReset();
@@ -767,7 +883,7 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result) {
                 for (const auto& location : StaticData::GetLocationTable()) {
                     if (location.GetRandomizerCheck() != RC_UNKNOWN_CHECK && location.GetVanillaItem() != RG_NONE &&
                         LocalWorldLocationMatchesLayout(location, result.masterQuest != 0)) {
-                        StaticData::RetrieveItem(LocalWorldNativeItem(location, result.npcPrizesEnabled != 0)).ApplyEffect();
+                        StaticData::RetrieveItem(LocalWorldNativeItem(location, result.npcPrizesEnabled != 0, localWorldGenerationRules)).ApplyEffect();
                     }
                 }
                 if (result.forestSwordQuest) StaticData::RetrieveItem(RG_CHILD_WALLET).ApplyEffect();
@@ -823,6 +939,9 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result) {
                 ::logic->CurrentRegionKey = previousRegion;
                 ::logic->CurrentCheckKey = previousCheck;
             }
+            if (shuffledTheater && simulation->GetItemLocation(RC_LOCAL_WORLD_DEKU_THEATER_CHEST)->IsAddedToPool()) {
+                reached.insert(RC_LOCAL_WORLD_DEKU_THEATER_CHEST);
+            }
             return reached;
         };
         const auto possibleAsChild = searchWorld(true, true);
@@ -830,9 +949,39 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result) {
         SPDLOG_INFO("Local world shuffle: seed {}, MQ {}, Forest Sword {}, {} sources; maximum child/adult access {}/{}",
                     result.seed, result.masterQuest != 0, result.forestSwordQuest != 0, checks.size(),
                     possibleAsChild.size(), possibleAsAdult.size());
+        RandomizerCheck walletCheck = RC_UNKNOWN_CHECK;
+        if (shuffledWallet) {
+            auto walletAccess = possibleAsChild;
+            if (localWorldGenerationRules >= NEW_GAME_LOCAL_WORLD_RULES_V5) {
+                // Test the five routes from the child start before granting any location rewards.
+                for (int check = 0; check < RC_MAX; ++check) {
+                    simulation->GetItemLocation(static_cast<RandomizerCheck>(check))->DelayItem();
+                }
+                walletAccess = searchWorld(true, false, true);
+                for (int check = 0; check < RC_MAX; ++check) {
+                    simulation->GetItemLocation(static_cast<RandomizerCheck>(check))->SaveDelayedItem();
+                }
+            }
+            std::vector<RandomizerCheck> walletChecks;
+            for (auto check : checks) {
+                if (LocalWorldWalletCheck(check, localWorldGenerationRules) && walletAccess.count(check)) {
+                    walletChecks.push_back(check);
+                }
+            }
+            if (localWorldGenerationRules >= NEW_GAME_LOCAL_WORLD_RULES_V5) {
+                SPDLOG_INFO("Local world shuffle: {} wallet destinations reachable from child start", walletChecks.size());
+            }
+            if (walletChecks.empty()) return false;
+            std::mt19937 walletRandom(result.seed ^ 0xC71D5A41u);
+            walletCheck = walletChecks[std::uniform_int_distribution<size_t>(0, walletChecks.size() - 1)(walletRandom)];
+            required.push_back(walletCheck);
+        }
         auto canPlace = [&](size_t slot, RandomizerGet item) {
+            if (shuffledWallet && (item == RG_CHILD_WALLET || checks[slot] == walletCheck)) {
+                return item == RG_CHILD_WALLET && checks[slot] == walletCheck;
+            }
             return LocalWorldPlacementAllowed(checks[slot], item, possibleAsChild.count(checks[slot]) != 0,
-                                              possibleAsAdult.count(checks[slot]) != 0);
+                                              possibleAsAdult.count(checks[slot]) != 0, localWorldGenerationRules);
         };
         std::mt19937 random(result.seed);
         std::copy(localWorldNativeRepeatPrizes.begin(), localWorldNativeRepeatPrizes.end(), result.npcRepeatPrizes);
@@ -885,7 +1034,7 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result) {
                     SPDLOG_ERROR("Local world shuffle: unmatched slot '{}' [{}], native item {}, child {}, adult {}",
                         StaticData::GetLocation(checks[slot])->GetName(), static_cast<unsigned>(checks[slot]),
                         static_cast<unsigned>(originalRewards[slot]), possibleAsChild.count(checks[slot]) != 0,
-                        possibleAsAdult.count(checks[slot]) != 0);
+                        possibleAsAdult.count(checks[slot]) != 0, localWorldGenerationRules);
                 }
                 return false;
             }
@@ -906,7 +1055,7 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result) {
                                         static_cast<u8>(possibleAsAdult.count(checks[i]) != 0)};
             }
             // No warning may bypass invalid IDs, missing checks, item-pool or placement constraints.
-            if (!LocalWorldShuffle_ValidateData(&result)) {
+            if (!LocalWorldShuffle_ValidateData(&result, localWorldGenerationRules)) {
                 SPDLOG_ERROR("Local world shuffle: structural validation failed before seed review");
                 return false;
             }
@@ -914,7 +1063,10 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result) {
                         LocalWorldShuffle_RatingName(rating));
             return true;
         };
-        const size_t requiredScore = required.size() + protectedItemCount;
+        const bool restrictedKeys = localWorldGenerationRules >= NEW_GAME_LOCAL_WORLD_RULES_V6;
+        const size_t requiredKeyCount = restrictedKeys ?
+            std::count_if(originalRewards.begin(), originalRewards.end(), LocalWorldDungeonKey) : 0;
+        const size_t requiredScore = required.size() + protectedItemCount + requiredKeyCount;
         std::set<RandomizerCheck> lastChildReach, lastWorldReach;
         auto validate = [&]() {
             lastChildReach = searchWorld(true, false);
@@ -923,6 +1075,7 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result) {
             for (auto check : required) reached += lastWorldReach.count(check);
             for (size_t i = 0; i < checks.size(); ++i) {
                 if (LocalWorldProtectedChildQuest(rewards[i])) reached += lastChildReach.count(checks[i]);
+                if (restrictedKeys && LocalWorldDungeonKey(rewards[i])) reached += lastWorldReach.count(checks[i]);
             }
             return reached;
         };
@@ -934,6 +1087,330 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result) {
             simulation->GetItemLocation(checks[a])->SetPlacedItem(rewards[a]);
             simulation->GetItemLocation(checks[b])->SetPlacedItem(rewards[b]);
         };
+        if (localWorldGenerationRules == NEW_GAME_LOCAL_WORLD_RULES_V2 || shuffledTheater) {
+            const int requested = 1 + ((result.seed % 3 + result.masterQuest + result.forestSwordQuest) % 3);
+            using Layout = std::vector<RandomizerGet>;
+            using Variety = std::pair<size_t, size_t>;
+            struct Candidate {
+                Layout layout;
+                LocalWorldShuffleSaveData data{};
+                Variety variety{};
+                size_t serial = 0;
+            };
+            auto loadLayout = [&](const Layout& layout) {
+                rewards = layout;
+                for (size_t i = 0; i < checks.size(); ++i) {
+                    simulation->GetItemLocation(checks[i])->SetPlacedItem(rewards[i]);
+                }
+            };
+            auto prioritizeMove = [&](RandomizerGet item) {
+                return LocalWorldVarietyQuest(item) || (restrictedKeys && LocalWorldDungeonKey(item));
+            };
+            auto scoreVariety = [&]() {
+                Variety score{};
+                for (size_t i = 0; i < checks.size(); ++i) {
+                    if (rewards[i] != originalRewards[i]) {
+                        ++score.second;
+                        if (prioritizeMove(rewards[i])) ++score.first;
+                    }
+                }
+                return score;
+            };
+            auto snapshot = [&](u8 rating) {
+                auto data = result;
+                data.state = LOCAL_WORLD_SHUFFLE_READY;
+                data.seedRating = rating;
+                data.placementCount = static_cast<u16>(checks.size());
+                for (size_t i = 0; i < checks.size(); ++i) {
+                    data.placements[i] = {static_cast<u16>(checks[i]), static_cast<u16>(rewards[i]), 0,
+                        static_cast<u8>(possibleAsChild.count(checks[i]) != 0),
+                        static_cast<u8>(possibleAsAdult.count(checks[i]) != 0)};
+                }
+                return data;
+            };
+            auto rank = [&](size_t score) {
+                return std::pair{score, lastChildReach.size() + lastWorldReach.size()};
+            };
+            const Layout nativeMatch = rewards;
+            std::mt19937 repairRandom(result.seed ^ 0x71B8AC3Du);
+            std::mt19937 varietyRandom(result.seed ^ 0xD9E30B5Fu);
+            std::uniform_int_distribution<size_t> slot(0, checks.size() - 1);
+            constexpr size_t repairBudget = 1950;
+            constexpr size_t varietyBudget = 900;
+            constexpr size_t initialRepairBudget = 1200;
+            const size_t runs = result.masterQuest ? 8 : 4;
+            size_t repairCalls = 0;
+            size_t varietyCalls = 0;
+            size_t bestProgress = 0;
+            Layout stalled = rewards;
+            std::vector<Layout> verifiedRepairs;
+            bool repaired = false;
+            for (size_t run = 0; run < runs && repairCalls < repairBudget; ++run) {
+                if (repaired && (verifiedRepairs.size() >= 2 || run >= 5 || !result.masterQuest)) break;
+
+                loadLayout(nativeMatch);
+                const bool continueStall = !repaired && run == 4;
+                if (continueStall) loadLayout(stalled);
+                if (run != 0 && !continueStall) {
+                    // A deterministic sub-seed supplies a fresh legal assignment.
+                    std::mt19937 restartRandom(result.seed ^ (0x9E3779B9u * static_cast<u32>(run)));
+                    std::bernoulli_distribution retainNative(0.75);
+                    auto edges = destinations;
+                    for (size_t i = 0; i < edges.size(); ++i) {
+                        std::shuffle(edges[i].begin(), edges[i].end(), restartRandom);
+                        if (!retainNative(restartRandom)) continue;
+                        const auto native = std::find(edges[i].begin(), edges[i].end(), i);
+                        if (native != edges[i].end()) std::iter_swap(native, edges[i].begin());
+                    }
+                    std::vector<int> assignment(checks.size(), -1);
+                    std::function<bool(size_t, std::vector<bool>&)> assign = [&](size_t i, std::vector<bool>& seen) {
+                        for (auto dest : edges[i]) {
+                            if (seen[dest]) continue;
+                            seen[dest] = true;
+                            if (assignment[dest] < 0 || assign(static_cast<size_t>(assignment[dest]), seen)) {
+                                assignment[dest] = static_cast<int>(i);
+                                return true;
+                            }
+                        }
+                        return false;
+                    };
+                    bool matched = true;
+                    for (size_t i = 0; i < edges.size() && matched; ++i) {
+                        std::vector<bool> seen(checks.size());
+                        matched = assign(i, seen);
+                    }
+                    if (!matched) continue;
+                    Layout newLayout(checks.size());
+                    for (size_t i = 0; i < checks.size(); ++i) newLayout[i] = originalRewards[assignment[i]];
+                    loadLayout(newLayout);
+                }
+                LocalWorldSetReviewProfile(*simulation, LOCAL_WORLD_RATING_GLITCHES);
+                const size_t limit = run < 4 ? initialRepairBudget * (run + 1) / 4 :
+                    std::min(repairBudget, repairCalls + 225);
+                ++repairCalls;
+                size_t progress = validate();
+                std::set<Layout> seenLayouts{rewards};
+                size_t neutralMoves = 0;
+                auto saveProgress = [&]() {
+                    if (progress > bestProgress) {
+                        bestProgress = progress;
+                        stalled = rewards;
+                    }
+                };
+                saveProgress();
+                while (progress < requiredScore && repairCalls < limit) {
+                    const auto currentRank = rank(progress);
+                    std::vector<std::pair<size_t, size_t>> legal;
+                    for (size_t a = 0; a < checks.size(); ++a) {
+                        const auto& access = LocalWorldProtectedChildQuest(rewards[a]) ? lastChildReach : lastWorldReach;
+                        if (access.count(checks[a]) || (LocalWorldCategory(rewards[a]) != LocalWorldItemCategory::Quest &&
+                            !StaticData::RetrieveItem(rewards[a]).IsAdvancement())) continue;
+                        for (size_t b = 0; b < checks.size(); ++b) {
+                            if (lastWorldReach.count(checks[b]) && rewards[a] != rewards[b] && canSwap(a, b)) {
+                                legal.emplace_back(a, b);
+                            }
+                        }
+                    }
+                    std::shuffle(legal.begin(), legal.end(), repairRandom);
+                    bool advanced = false;
+                    const size_t neighborhood = std::min<size_t>(legal.size(), run >= 4 ? 112 : 72);
+                    for (size_t i = 0; i < neighborhood && repairCalls < limit; ++i) {
+                        const auto [a, b] = legal[i];
+                        swapRewards(a, b);
+                        if (seenLayouts.count(rewards)) {
+                            swapRewards(a, b);
+                            continue;
+                        }
+                        ++repairCalls;
+                        const auto next = validate();
+                        const bool neutral = next == progress && neutralMoves < (run >= 4 ? 72u : 32u) &&
+                            (rank(next) > currentRank || (i >= 15 && i % 8 == 7));
+                        if (next > progress || neutral) {
+                            neutralMoves = neutral ? neutralMoves + 1 : 0;
+                            progress = next;
+                            advanced = true;
+                            seenLayouts.insert(rewards);
+                            saveProgress();
+                            break;
+                        }
+                        swapRewards(a, b);
+                    }
+                    if (!advanced) break;
+                }
+                if (progress == requiredScore) verifiedRepairs.push_back(rewards);
+                repaired = !verifiedRepairs.empty();
+            }
+            std::array<std::optional<Candidate>, 4> buckets;
+            size_t serial = 0;
+            auto classify = [&]() {
+                u8 actual = LOCAL_WORLD_RATING_UNVERIFIED;
+                unsigned passes = 0;
+                for (u8 profile = LOCAL_WORLD_RATING_STANDARD; profile <= LOCAL_WORLD_RATING_GLITCHES; ++profile) {
+                    LocalWorldSetReviewProfile(*simulation, profile);
+                    ++varietyCalls;
+                    if (validate() == requiredScore) {
+                        passes |= 1u << profile;
+                        if (actual == LOCAL_WORLD_RATING_UNVERIFIED) actual = profile;
+                    }
+                }
+                if (actual <= LOCAL_WORLD_RATING_GLITCHES) {
+                    const auto variety = scoreVariety();
+                    auto& best = buckets[actual];
+                    if (!best || variety > best->variety) {
+                        auto data = snapshot(actual);
+                        if (!LocalWorldShuffle_ValidateData(&data, localWorldGenerationRules)) {
+                            throw std::runtime_error("Local World candidate failed structural validation");
+                        }
+                        best = Candidate{rewards, data, variety, serial++};
+                    }
+                }
+                return passes;
+            };
+            if (repaired) {
+                for (const auto& layout : verifiedRepairs) {
+                    loadLayout(layout);
+                    classify();
+                }
+                const u8 preferred = requested >= 1 && requested <= 3 && buckets[requested] ?
+                    static_cast<u8>(requested) : buckets[1] ? 1 : buckets[2] ? 2 : 3;
+                loadLayout(buckets[preferred]->layout);
+                {
+                    std::vector<size_t> sources(checks.size());
+                    for (size_t i = 0; i < sources.size(); ++i) sources[i] = i;
+                    std::shuffle(sources.begin(), sources.end(), varietyRandom);
+                    const size_t guidedLimit = varietyBudget * 58 / 100;
+                    for (const auto a : sources) {
+                        if (rewards[a] != originalRewards[a] || !prioritizeMove(rewards[a])) continue;
+                        std::vector<size_t> alternatives;
+                        for (size_t b = 0; b < checks.size(); ++b) {
+                            if (a != b && rewards[a] != originalRewards[b] && rewards[a] != rewards[b] && canSwap(a,b))
+                                alternatives.push_back(b);
+                        }
+                        std::shuffle(alternatives.begin(), alternatives.end(), varietyRandom);
+                        size_t attemptsForItem = 0;
+                        for (auto b : alternatives) {
+                            if (varietyCalls + 3 > guidedLimit || attemptsForItem >= 13) break;
+                            const auto prior = scoreVariety();
+                            swapRewards(a,b);
+                            if (scoreVariety().first <= prior.first) { swapRewards(a,b); continue; }
+                            ++attemptsForItem;
+                            const auto passes = classify();
+                            if ((passes & (1u << preferred)) && !(passes & ((1u << preferred) - 1u))) break;
+                            swapRewards(a,b);
+                        }
+                    }
+                    loadLayout(buckets[preferred]->layout);
+                }
+            }
+            if (repaired) {
+                classify();
+                const u8 focus = requested >= 1 && requested <= 3 ? static_cast<u8>(requested) : LOCAL_WORLD_RATING_GLITCHES;
+                // A target walk starts from a known verified table. If the requested
+                // profile cannot pass, continue under its verified fallback profile.
+                u8 walkProfile = focus;
+                LocalWorldSetReviewProfile(*simulation, walkProfile);
+                ++varietyCalls;
+                if (validate() != requiredScore) {
+                    for (u8 p = 1; p <= 3; ++p) {
+                        if (buckets[p]) { walkProfile = p; break; }
+                    }
+                }
+                for (size_t trial = 0; trial < checks.size() * 16 && varietyCalls + 4 <= varietyBudget; ++trial) {
+                    const size_t a = slot(varietyRandom);
+                    const size_t b = slot(varietyRandom);
+                    if (a == b || rewards[a] == rewards[b] || !canSwap(a, b)) continue;
+                    const auto previous = scoreVariety();
+                    swapRewards(a, b);
+                    const auto proposed = scoreVariety();
+                    if (proposed.first < previous.first) {
+                        swapRewards(a, b);
+                        continue;
+                    }
+                    LocalWorldSetReviewProfile(*simulation, walkProfile);
+                    ++varietyCalls;
+                    if (validate() != requiredScore) {
+                        swapRewards(a, b);
+                        continue;
+                    }
+                    // Checkpoint improving layouts and periodic waypoints in all
+                    // profiles. The other accepted walk states never replace a bucket.
+                    if (proposed > previous || trial % 29 == 0) classify();
+                }
+            } else {
+                loadLayout(stalled);
+                classify();
+            }
+            if (repaired) {
+                const bool trickyMiss = !result.masterQuest && requested == 2 && !buckets[2] && buckets[1];
+                const bool majorRoom = buckets[requested] && buckets[requested]->variety.first <
+                    static_cast<size_t>(std::count_if(originalRewards.begin(), originalRewards.end(), prioritizeMove));
+                if (trickyMiss || majorRoom) {
+                    const u8 tier = trickyMiss ? 1 : static_cast<u8>(requested);
+                    loadLayout(buckets[tier]->layout);
+                    std::mt19937 extra(result.seed ^ 0x91DC12ABu);
+                    const auto limit = varietyCalls + (trickyMiss ? 135 : 54);
+                    std::vector<std::pair<size_t, size_t>> proposals;
+                    for (size_t a = 0; a < checks.size(); ++a) {
+                        if (rewards[a] != originalRewards[a] || !prioritizeMove(rewards[a])) continue;
+                        for (size_t b = 0; b < checks.size(); ++b) {
+                            if (a != b && rewards[a] != rewards[b] && canSwap(a,b)) proposals.emplace_back(a,b);
+                        }
+                    }
+                    std::shuffle(proposals.begin(), proposals.end(), extra);
+                    size_t next = 0;
+                    for (size_t trial = 0; trial < checks.size() * 8 && varietyCalls + 3 <= limit; ++trial) {
+                        const auto [a,b] = next < proposals.size() && (!trickyMiss || trial % 2 == 0) ?
+                            proposals[next++] : std::pair{slot(extra),slot(extra)};
+                        if (a == b || rewards[a] == rewards[b] || !canSwap(a,b)) continue;
+                        const auto old = scoreVariety();
+                        swapRewards(a,b);
+                        const auto current = scoreVariety();
+                        if (current.first < old.first || (!trickyMiss && current.first == old.first)) {
+                            swapRewards(a,b);
+                            continue;
+                        }
+                        const auto mask = classify();
+                        if ((mask & (1u << requested)) && !(mask & ((1u << requested) - 1u))) {
+                            if (trickyMiss) break;
+                            continue;
+                        }
+                        swapRewards(a,b);
+                    }
+                }
+            }
+            const Candidate* choice = requested >= 1 && requested <= 3 && buckets[requested] ? &*buckets[requested] : nullptr;
+            if (!choice) {
+                for (u8 p = 1; p <= 3; ++p) {
+                    if (buckets[p] && (!choice || buckets[p]->variety > choice->variety ||
+                        (buckets[p]->variety == choice->variety && buckets[p]->serial < choice->serial))) {
+                        choice = &*buckets[p];
+                    }
+                }
+            }
+            if (choice) {
+                result = choice->data;
+                loadLayout(choice->layout);
+                const auto checksPassed = classify();
+                if (!(checksPassed & (1u << result.seedRating)) ||
+                    (checksPassed & ((1u << result.seedRating) - 1u))) {
+                    throw std::runtime_error("Local World exact rating verification failed");
+                }
+            } else {
+                if (shuffledWallet) {
+                    SPDLOG_WARN("Local world shuffle: seed {} has no verified progression route", result.seed);
+                    return false;
+                }
+                loadLayout(stalled);
+                result = snapshot(LOCAL_WORLD_RATING_UNVERIFIED);
+            }
+            const bool valid = result.state == LOCAL_WORLD_SHUFFLE_READY &&
+                               LocalWorldShuffle_ValidateData(&result, localWorldGenerationRules);
+            if (valid && restrictedKeys) {
+                SPDLOG_INFO("Local Item Shuffle: seed {} passed key access and rated {}", result.seed,
+                            LocalWorldShuffle_RatingName(result.seedRating));
+            }
+            return valid;
+        }
         size_t reached = validate();
         // Repair conservative vanilla key-order failures without adding items or assuming access.
         while (reached < requiredScore) {
@@ -1081,10 +1558,19 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result) {
 }
 } // namespace Rando
 
+extern "C" s32 LocalWorldShuffle_IsTheaterChest(const Actor* actor, const PlayState* play, s16 params) {
+    return actor != nullptr && play != nullptr && IS_LOCAL_WORLD_SHUFFLE && play->sceneNum == SCENE_GROTTOS &&
+           actor->id == ACTOR_EN_BOX && actor->room == 0x0B && params == FOREST_SWORD_CHEST_PARAMS &&
+           NewGameConfig_LocalWorldRules(&gSaveContext.ship.newGameConfig) >= NEW_GAME_LOCAL_WORLD_RULES_V3;
+}
+
 namespace {
 RandomizerCheck LocalWorldCheck(Actor* actor, PlayState* play, s16 params) {
-    if (actor == nullptr || play == nullptr || !IS_LOCAL_WORLD_SHUFFLE || play->sceneNum == SCENE_GROTTOS) {
-        return RC_UNKNOWN_CHECK;
+    if (actor == nullptr || play == nullptr || !IS_LOCAL_WORLD_SHUFFLE) return RC_UNKNOWN_CHECK;
+    if (play->sceneNum == SCENE_GROTTOS) {
+        return LocalWorldShuffle_IsTheaterChest(actor, play, params)
+                   ? RC_LOCAL_WORLD_DEKU_THEATER_CHEST
+                   : RC_UNKNOWN_CHECK;
     }
     if (actor->id == ACTOR_ITEM_ETCETERA && play->sceneNum == SCENE_LAKE_HYLIA) {
         if ((params & 0xFF) == 1) return RC_LH_UNDERWATER_ITEM;
@@ -1103,7 +1589,8 @@ RandomizerCheck LocalWorldCheck(Actor* actor, PlayState* play, s16 params) {
         const auto& location = *Rando::StaticData::GetLocation(it->second);
         if (LocalWorldNpcMinigame(location.GetRandomizerCheck())) continue;
         if (IsLocalWorldLocation(location, gSaveContext.ship.localWorldShuffle.forestSwordQuest != 0,
-                                 gSaveContext.ship.localWorldShuffle.npcPrizesEnabled != 0) &&
+                                 gSaveContext.ship.localWorldShuffle.npcPrizesEnabled != 0,
+                                 NewGameConfig_LocalWorldRules(&gSaveContext.ship.newGameConfig)) &&
             LocalWorldLocationMatchesLayout(location, gSaveContext.ship.localWorldShuffle.masterQuest != 0)) {
             return location.GetRandomizerCheck();
         }
@@ -1134,10 +1621,16 @@ LocalWorldShufflePlacement* LocalWorldNpcPlacement(u16 check) {
 }
 } // namespace
 
-extern "C" s32 LocalWorldShuffle_ValidateData(const LocalWorldShuffleSaveData* data) {
+extern "C" s32 LocalWorldShuffle_ValidateData(const LocalWorldShuffleSaveData* data, u16 rules) {
+    if (rules != NEW_GAME_LOCAL_WORLD_RULES_V1 && rules != NEW_GAME_LOCAL_WORLD_RULES_V2 &&
+        rules != NEW_GAME_LOCAL_WORLD_RULES_V3 && rules != NEW_GAME_LOCAL_WORLD_RULES_V4 &&
+        rules != NEW_GAME_LOCAL_WORLD_RULES_V5 && rules != NEW_GAME_LOCAL_WORLD_RULES_V6) return false;
+    if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V3 && (data == nullptr || !data->forestSwordQuest || !data->npcPrizesEnabled))
+        return false;
     if (data == nullptr || data->seedRating > LOCAL_WORLD_RATING_UNVERIFIED || data->npcPrizesEnabled > 1 || data->state != LOCAL_WORLD_SHUFFLE_READY || data->masterQuest > 1 || data->forestSwordQuest > 1 ||
         data->startingHearts < 1 || data->startingHearts > 5 || data->placementCount == 0 ||
         data->placementCount > LOCAL_WORLD_SHUFFLE_MAX_CHECKS) return false;
+    if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V4 && data->seedRating == LOCAL_WORLD_RATING_UNVERIFIED) return false;
     if (data->npcPrizesEnabled) {
         std::array<u16, LOCAL_WORLD_NPC_REPEAT_PRIZE_COUNT> actual;
         std::copy(std::begin(data->npcRepeatPrizes), std::end(data->npcRepeatPrizes), actual.begin());
@@ -1150,9 +1643,25 @@ extern "C" s32 LocalWorldShuffle_ValidateData(const LocalWorldShuffleSaveData* d
     std::set<u16> expected, seen;
     std::map<u16, int> items;
     for (const auto& location : Rando::StaticData::GetLocationTable()) {
-        if (IsLocalWorldLocation(location, data->forestSwordQuest != 0, data->npcPrizesEnabled != 0) && LocalWorldLocationMatchesLayout(location, data->masterQuest != 0)) {
+        if (IsLocalWorldLocation(location, data->forestSwordQuest != 0, data->npcPrizesEnabled != 0, rules) && LocalWorldLocationMatchesLayout(location, data->masterQuest != 0)) {
             expected.insert(static_cast<u16>(location.GetRandomizerCheck()));
-            ++items[static_cast<u16>(LocalWorldNativeItem(location, data->npcPrizesEnabled != 0))];
+            const auto item = rules >= NEW_GAME_LOCAL_WORLD_RULES_V4 &&
+                                      location.GetRandomizerCheck() == RC_KF_KOKIRI_SWORD_CHEST
+                                  ? RG_CHILD_WALLET : LocalWorldNativeItem(location, data->npcPrizesEnabled != 0, rules);
+            ++items[item];
+        }
+    }
+    if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V3) {
+        expected.insert(RC_LOCAL_WORLD_DEKU_THEATER_CHEST);
+        ++items[RG_KOKIRI_SWORD];
+    }
+    if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V6) {
+        static Rando::Dungeons dungeons;
+        for (const auto* dungeon : dungeons.GetDungeonList()) {
+            const auto smallKey = dungeon->GetSmallKey();
+            const auto bossKey = dungeon->GetBossKey();
+            if ((smallKey != RG_NONE && items[smallKey] != dungeon->GetSmallKeyCountForQuest(data->masterQuest != 0)) ||
+                (bossKey != RG_NONE && items[bossKey] != 1)) return false;
         }
     }
     if (expected.size() != data->placementCount) return false;
@@ -1163,13 +1672,27 @@ extern "C" s32 LocalWorldShuffle_ValidateData(const LocalWorldShuffleSaveData* d
             placement.childAccessible > 1 || placement.adultAccessible > 1 || --items[placement.item] < 0 ||
             !LocalWorldPlacementAllowed(static_cast<RandomizerCheck>(placement.check),
                 static_cast<RandomizerGet>(placement.item), placement.childAccessible != 0,
-                placement.adultAccessible != 0)) return false;
+                placement.adultAccessible != 0, rules)) return false;
     }
     return true;
 }
 
 namespace {
 std::future<LocalWorldShuffleSaveData> localWorldGeneration;
+u64 localWorldReviewEpoch = 1;
+u64 localWorldGenerationEpoch = 0;
+thread_local bool localWorldGenerationThread = false;
+u64 localWorldAllocatedToken = 0;
+}
+
+extern "C" void LocalWorldShuffle_WaitForSharedState(void) {
+    // All non-worker consumers and future operations run on the menu thread.
+    // The worker must never inspect/wait on the future that owns its computation.
+    if (localWorldGenerationThread) return;
+    if (localWorldGeneration.valid()) {
+        localWorldGeneration.wait();
+        LocalWorldShuffle_PollGeneration();
+    }
 }
 
 extern "C" s32 LocalWorldShuffle_IsGenerating(void) {
@@ -1183,14 +1706,30 @@ extern "C" s32 LocalWorldShuffle_Create(void) {
     if (localWorldGeneration.valid()) return false;
     LocalWorldShuffleSaveData data{};
     data.npcPrizesEnabled = 1;
-    data.masterQuest = !OTRGlobals::Instance->HasOriginal();
+    const auto& config = gSaveContext.ship.newGameConfig;
+    const bool selectedLayout = config.policy == NEW_GAME_CONFIG_LOCKED && !NewGameConfig_LakeDiagnostic();
+    data.masterQuest = selectedLayout ? gSaveContext.ship.localWorldShuffle.masterQuest
+                                      : !OTRGlobals::Instance->HasOriginal();
     data.forestSwordQuest = CVarGetInteger(CVAR_ENHANCEMENT("ForestSwordQuest"), 0) != 0;
     data.startingHearts = static_cast<u8>(std::clamp<int>(gSaveContext.healthCapacity / 0x10, 1, 5));
     data.seed = std::random_device{}();
     auto context = Rando::Context::GetInstance();
     if (!context) return false;
+    const u16 rules = NewGameConfig_LocalWorldRules(&config);
+    if (rules != NEW_GAME_LOCAL_WORLD_RULES_V1 && rules != NEW_GAME_LOCAL_WORLD_RULES_V2 &&
+        rules != NEW_GAME_LOCAL_WORLD_RULES_V3 && rules != NEW_GAME_LOCAL_WORLD_RULES_V4 &&
+        rules != NEW_GAME_LOCAL_WORLD_RULES_V5 && rules != NEW_GAME_LOCAL_WORLD_RULES_V6) return false;
+    if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V3) data.forestSwordQuest = 1;
+    localWorldGenerationEpoch = localWorldReviewEpoch;
     try {
-        localWorldGeneration = std::async(std::launch::async, [context, data]() mutable {
+        localWorldGeneration = std::async(std::launch::async, [context, data, rules]() mutable {
+            localWorldGenerationThread = true;
+            const u16 previousRules = localWorldGenerationRules;
+            LocalShuffleRestore workerFlag{[previousRules]() {
+                localWorldGenerationThread = false;
+                localWorldGenerationRules = previousRules;
+            }};
+            localWorldGenerationRules = rules;
             data.state = context->GenerateLocalWorldShuffle(data) ? LOCAL_WORLD_SHUFFLE_READY
                                                                 : LOCAL_WORLD_SHUFFLE_FAILED;
             return data;
@@ -1211,6 +1750,19 @@ bool localWorldSeedApproved = false;
 std::unique_ptr<SaveContext> localWorldBeforeReview;
 std::unique_ptr<SaveContext> localWorldReviewedSave;
 u16 localWorldTitleDayTime;
+bool localWorldLockedSession = false;
+u8 localWorldExpectedSlot = 0xFF;
+u64 localWorldSessionToken = 0;
+u64 localWorldLastLockedToken = 0;
+u64 localWorldApprovedEpoch = 0;
+NewGameConfigSaveData localWorldFrozenConfig{};
+}
+
+extern "C" u64 LocalWorldShuffle_AllocateSessionToken(void) {
+    localWorldAllocatedToken = std::max(localWorldAllocatedToken, localWorldLastLockedToken);
+    // UINT64_MAX is reserved/refused by staging. Never wrap or reuse a token.
+    if (localWorldAllocatedToken >= UINT64_MAX - 1) return 0;
+    return ++localWorldAllocatedToken;
 }
 
 extern "C" const char* LocalWorldShuffle_RatingName(u8 rating) {
@@ -1224,8 +1776,16 @@ extern "C" const char* LocalWorldShuffle_RatingName(u8 rating) {
 }
 
 extern "C" void LocalWorldShuffle_CancelSeedReview(void) {
+    // Idempotent teardown: invalidate an owned candidate/current worker exactly once.
+    if (localWorldBeforeReview || localWorldReviewedSave ||
+        (localWorldGeneration.valid() && localWorldGenerationEpoch == localWorldReviewEpoch)) ++localWorldReviewEpoch;
     localWorldReviewChoice = REVIEW_INACTIVE;
     localWorldSeedApproved = false;
+    localWorldApprovedEpoch = 0;
+    localWorldLockedSession = false;
+    localWorldExpectedSlot = 0xFF;
+    localWorldSessionToken = 0;
+    localWorldFrozenConfig = {};
     if (localWorldBeforeReview) gSaveContext = *localWorldBeforeReview;
     localWorldBeforeReview.reset();
     localWorldReviewedSave.reset();
@@ -1244,13 +1804,79 @@ extern "C" void LocalWorldShuffle_BeginSeedReview(u16 titleDayTime) {
     localWorldSeedApproved = false;
 }
 
+namespace {
+bool LocalWorldConfigsEqual(const NewGameConfigSaveData& a, const NewGameConfigSaveData& b) {
+    return a.sectionVersion == b.sectionVersion && a.policy == b.policy && a.itemShuffle == b.itemShuffle &&
+           a.enemyShuffle == b.enemyShuffle &&
+           a.bankHylia == b.bankHylia && a.mapMania == b.mapMania && a.itemBackend == b.itemBackend &&
+           a.customShopItems == b.customShopItems && a.requireChildWallet == b.requireChildWallet &&
+           a.itemRulesVersion == b.itemRulesVersion && a.enemyBackend == b.enemyBackend &&
+           a.enemyRulesVersion == b.enemyRulesVersion && a.enemySeed == b.enemySeed &&
+           a.skulltulaRulesVersion == b.skulltulaRulesVersion && a.skulltulaSeed == b.skulltulaSeed &&
+           a.skulltulaMasterQuest == b.skulltulaMasterQuest;
+}
+
+bool LocalWorldCandidateMatchesSession() {
+    if (!localWorldReviewedSave || localWorldReviewedSave->fileNum >= 3 ||
+        localWorldReviewedSave->ship.quest.id != QUEST_LOCAL_WORLD_SHUFFLE) return false;
+    if (!localWorldLockedSession)
+        return localWorldReviewedSave->ship.newGameConfig.policy == NEW_GAME_CONFIG_LEGACY;
+    return localWorldSessionToken != 0 && localWorldExpectedSlot == localWorldReviewedSave->fileNum &&
+           LocalWorldConfigsEqual(localWorldFrozenConfig, localWorldReviewedSave->ship.newGameConfig);
+}
+}
+
+// Configured file-select creation supplies a fully initialized, owned snapshot.
+extern "C" s32 LocalWorldShuffle_StageLockedCandidate(const SaveContext* initialized,
+        const NewGameConfigSaveData* config, u8 slot, u64 token) {
+    if (!initialized || !config || slot >= 3 || token == 0 || token == UINT64_MAX ||
+        token <= localWorldLastLockedToken || LocalWorldShuffle_IsGenerating() ||
+        initialized->fileNum != slot || initialized->ship.quest.id != QUEST_LOCAL_WORLD_SHUFFLE ||
+        NewGameConfig_ValidateForCreation(config, QUEST_LOCAL_WORLD_SHUFFLE) ||
+        initialized->ship.localDungeonShuffle.state != LOCAL_DUNGEON_SHUFFLE_OFF ||
+        initialized->ship.localDungeonShuffle.chestCount != 0 ||
+        initialized->ship.localWorldShuffle.state != LOCAL_WORLD_SHUFFLE_OFF ||
+        initialized->ship.localWorldShuffle.placementCount != 0) return false;
+    // Copy first: the caller may have passed gSaveContext, which Prepare restores.
+    auto candidate = std::make_unique<SaveContext>(*initialized);
+    const auto frozen = *config;
+    WaitForRandoGeneration();
+    SaveManager::Instance->ThreadPoolWait();
+    const u16 titleDayTime = gSaveContext.dayTime;
+    LocalWorldShuffle_PrepareSeedReview();
+    localWorldLockedSession = true;
+    localWorldExpectedSlot = slot;
+    localWorldSessionToken = token;
+    localWorldLastLockedToken = token; // Never reuse a cancelled/failed session token.
+    localWorldFrozenConfig = frozen;
+    gSaveContext = *candidate;
+    gSaveContext.ship.newGameConfig = frozen;
+    if (frozen.itemShuffle == NEW_GAME_CONFIG_OFF) {
+        LocalWorldShuffle_BeginSeedReview(titleDayTime);
+        localWorldReviewChoice = REVIEW_WAITING;
+        return true;
+    }
+    if (!LocalWorldShuffle_Create()) {
+        LocalWorldShuffle_CancelSeedReview();
+        return false;
+    }
+    LocalWorldShuffle_BeginSeedReview(titleDayTime);
+    return true;
+}
+
 extern "C" s32 LocalWorldShuffle_PollGeneration(void) {
     if (!localWorldGeneration.valid() ||
         localWorldGeneration.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return 0;
     try {
         const auto data = localWorldGeneration.get();
+        if (localWorldGenerationEpoch != localWorldReviewEpoch) return -1;
         if (localWorldReviewedSave && data.state == LOCAL_WORLD_SHUFFLE_READY) {
             localWorldReviewedSave->ship.localWorldShuffle = data;
+            if (!LocalWorldCandidateMatchesSession() ||
+                NewGameConfig_ValidateForSave(localWorldReviewedSave.get())) {
+                LocalWorldShuffle_CancelSeedReview();
+                return -1;
+            }
             localWorldReviewChoice = REVIEW_WAITING;
             return 1;
         }
@@ -1272,15 +1898,26 @@ extern "C" const char* LocalWorldShuffle_ReviewDescription(u8 rating) {
 }
 
 extern "C" u32 LocalWorldShuffle_ReviewedSeedNumber(void) {
-    return localWorldReviewedSave ? localWorldReviewedSave->ship.localWorldShuffle.seed : 0;
+    if (!localWorldReviewedSave) return 0;
+    const auto& ship = localWorldReviewedSave->ship;
+    if (NewGameConfig_IsSkulltulaOnly(&ship.newGameConfig)) return ship.newGameConfig.skulltulaSeed;
+    return ship.newGameConfig.sectionVersion >= NEW_GAME_CONFIG_VERSION_V4 &&
+           ship.newGameConfig.itemShuffle == NEW_GAME_CONFIG_OFF
+        ? ship.newGameConfig.enemySeed : ship.localWorldShuffle.seed;
 }
 
 extern "C" u8 LocalWorldShuffle_ReviewedSeedRating(void) {
-    return localWorldReviewedSave ? localWorldReviewedSave->ship.localWorldShuffle.seedRating : LOCAL_WORLD_RATING_UNKNOWN;
+    if (!localWorldReviewedSave) return LOCAL_WORLD_RATING_UNKNOWN;
+    const auto& ship = localWorldReviewedSave->ship;
+    if (NewGameConfig_IsSkulltulaOnly(&ship.newGameConfig)) return LOCAL_WORLD_RATING_STANDARD;
+    if (ship.newGameConfig.enemyRulesVersion >= NEW_GAME_HYBRID_ENEMY_RULES_V35 &&
+        NewGameConfig_UsesEnemyOnlyBaseLayout(&ship.newGameConfig)) return LOCAL_WORLD_RATING_STANDARD;
+    return ship.localWorldShuffle.seedRating;
 }
 
 extern "C" s32 LocalWorldShuffle_HasReviewedSeed(void) {
-    return localWorldReviewedSave && localWorldSeedApproved;
+    return LocalWorldCandidateMatchesSession() && localWorldSeedApproved &&
+           localWorldApprovedEpoch == localWorldReviewEpoch && localWorldReviewChoice == REVIEW_INACTIVE;
 }
 
 extern "C" void LocalWorldShuffle_ReopenSeedReview(void) {
@@ -1302,34 +1939,64 @@ extern "C" s32 LocalWorldShuffle_PollSeedReview(void) {
         LocalWorldShuffle_CancelSeedReview();
         return 2;
     }
-    if (!localWorldReviewedSave || localWorldReviewedSave->fileNum >= 3 ||
+    if (!LocalWorldCandidateMatchesSession() ||
+        NewGameConfig_ValidateForSave(localWorldReviewedSave.get()) ||
         SaveManager::Instance->SaveFile_Exist(localWorldReviewedSave->fileNum) ||
-        !LocalWorldShuffle_ValidateData(&localWorldReviewedSave->ship.localWorldShuffle)) {
+        (!localWorldLockedSession && !LocalWorldShuffle_ValidateData(&localWorldReviewedSave->ship.localWorldShuffle,
+                                        NewGameConfig_LocalWorldRules(&localWorldReviewedSave->ship.newGameConfig)))) {
         LocalWorldShuffle_CancelSeedReview();
         SohGui::RegisterPopup("Local Item Shuffle", "This seed contains invalid item placements. No save file was created.");
         return 2;
     }
     localWorldSeedApproved = true;
+    localWorldApprovedEpoch = localWorldReviewEpoch;
     localWorldReviewChoice = REVIEW_INACTIVE;
     return 1;
 }
 
-extern "C" s32 LocalWorldShuffle_CommitReviewedSeed(const u8* playerName) {
-    if (!LocalWorldShuffle_HasReviewedSeed() || playerName == nullptr ||
-        localWorldReviewedSave->fileNum >= 3 ||
-        SaveManager::Instance->SaveFile_Exist(localWorldReviewedSave->fileNum) ||
-        !LocalWorldShuffle_ValidateData(&localWorldReviewedSave->ship.localWorldShuffle)) return false;
-    // The name is entered after review; the exact accepted item placement remains unchanged.
-    std::copy(playerName, playerName + 8, std::begin(localWorldReviewedSave->playerName));
-    gSaveContext = *localWorldReviewedSave;
+namespace {
+s32 CommitLocalWorldCandidate(u8 slot, const u8* playerName) {
+    if (!LocalWorldShuffle_HasReviewedSeed() || !playerName || slot >= 3 ||
+        localWorldReviewedSave->fileNum != slot ||
+        NewGameConfig_ValidateForSave(localWorldReviewedSave.get()) ||
+        (!localWorldLockedSession && !LocalWorldShuffle_ValidateData(&localWorldReviewedSave->ship.localWorldShuffle,
+                                        NewGameConfig_LocalWorldRules(&localWorldReviewedSave->ship.newGameConfig)))) return false;
+    auto candidate = std::make_unique<SaveContext>(*localWorldReviewedSave);
+    std::copy(playerName, playerName + 8, std::begin(candidate->playerName));
+    std::string error;
+    if (!SaveManager::Instance->CreateFileFromSnapshot(slot, *candidate, error)) {
+        SohGui::RegisterPopup("Local Item Shuffle", "Save creation failed: " + error +
+            "\nThe reviewed seed is retained. Retry or cancel; no existing slot was replaced.");
+        return false;
+    }
+    // The acknowledged full snapshot has been published. Clear without restoring the old title context.
     localWorldBeforeReview.reset();
     localWorldReviewedSave.reset();
     localWorldReviewChoice = REVIEW_INACTIVE;
     localWorldSeedApproved = false;
-    Save_SaveFile();
-    SaveManager::Instance->ThreadPoolWait();
+    localWorldApprovedEpoch = 0;
+    localWorldLockedSession = false;
+    localWorldExpectedSlot = 0xFF;
+    localWorldSessionToken = 0;
+    localWorldFrozenConfig = {};
+    ++localWorldReviewEpoch;
     gSaveContext.dayTime = localWorldTitleDayTime;
-    return 1;
+    return true;
+}
+}
+
+extern "C" s32 LocalWorldShuffle_CommitReviewedSeed(u8 slot, const u8* playerName) {
+    // Existing production entry point remains Legacy; opt-in cannot leak through Sram_InitSave.
+    if (localWorldLockedSession || !localWorldReviewedSave ||
+        localWorldReviewedSave->ship.newGameConfig.policy != NEW_GAME_CONFIG_LEGACY) return false;
+    return CommitLocalWorldCandidate(slot, playerName);
+}
+
+extern "C" s32 LocalWorldShuffle_CommitLockedReviewedSeed(u8 slot, u64 token,
+        const NewGameConfigSaveData* config, const u8* playerName) {
+    if (!localWorldLockedSession || !config || token == 0 || token != localWorldSessionToken ||
+        slot != localWorldExpectedSlot || !LocalWorldConfigsEqual(*config, localWorldFrozenConfig)) return false;
+    return CommitLocalWorldCandidate(slot, playerName);
 }
 
 extern "C" s32 LocalWorldShuffle_NpcEnabled(void) {
@@ -1344,9 +2011,25 @@ extern "C" void LocalWorldShuffle_AcceptNpcPrize(Actor* actor, PlayState* play, 
     auto* placement = LocalWorldNpcPlacement(check);
     if (placement != nullptr && actor != nullptr && play != nullptr &&
         play->sceneNum != SCENE_GROTTOS && actor->parent != nullptr) {
-        placement->collected = 1; // Actor continues its native completion-flag path.
+        if (!ProgressionInsurance_DefersWorldReceipt(check, placement->item)) {
+            placement->collected = 1; // Actor continues its native completion-flag path.
+        }
     }
 }
+extern "C" s32 LocalWorldShuffle_GetRepeatPrize(PlayState* play, s32 nativeId) {
+    if (!LocalWorldShuffle_NpcEnabled() || play->sceneNum == SCENE_GROTTOS) return nativeId;
+    auto native = std::find(localWorldNativeRepeatPrizes.begin(), localWorldNativeRepeatPrizes.end(), nativeId);
+    if (native == localWorldNativeRepeatPrizes.end()) return nativeId;
+    return gSaveContext.ship.localWorldShuffle.npcRepeatPrizes[native - localWorldNativeRepeatPrizes.begin()];
+}
+
+extern "C" s32 LocalWorldShuffle_CanOfferUniqueNpcPrize(u16 check) {
+    const auto* placement = LocalWorldNpcPlacement(check);
+    return placement == nullptr || placement->collected ||
+           BombchuBag_CanAcquireEntry(Rando::StaticData::RetrieveItem(
+               static_cast<RandomizerGet>(placement->item)).GetGIEntry_Copy());
+}
+
 extern "C" s32 LocalWorldShuffle_OfferNpcPrize(Actor* actor, PlayState* play, u16 check,
                                                s32 originalGetItemId, f32 xzRange, f32 yRange) {
     if (actor == nullptr || play == nullptr) return false;
@@ -1358,18 +2041,24 @@ extern "C" s32 LocalWorldShuffle_OfferNpcPrize(Actor* actor, PlayState* play, u1
     if (placement != nullptr && !placement->collected) {
         const auto item = static_cast<RandomizerGet>(placement->item);
         if (LocalWorldCategory(item) == LocalWorldItemCategory::Quest) return false;
-        entry = LocalWorldShuffle_ResolveUpgrade(Rando::StaticData::RetrieveItem(item).GetGIEntry_Copy());
+        const u16 replacement = ProgressionInsurance_ReplacementForCheck(&gSaveContext, check);
+        const auto effective = replacement == RG_NONE ? item : static_cast<RandomizerGet>(replacement);
+        entry = LocalWorldShuffle_ResolveUpgrade(Rando::StaticData::RetrieveItem(effective).GetGIEntry_Copy());
+        entry = ProgressionInsurance_TagWorldEntry(entry, check, placement->item);
     } else {
-        auto native = std::find(localWorldNativeRepeatPrizes.begin(), localWorldNativeRepeatPrizes.end(), originalGetItemId);
-        if (native == localWorldNativeRepeatPrizes.end()) {
+        s32 repeatId = originalGetItemId;
+        if (std::find(localWorldNativeRepeatPrizes.begin(), localWorldNativeRepeatPrizes.end(), repeatId) ==
+            localWorldNativeRepeatPrizes.end()) {
             if (placement == nullptr) return Actor_OfferGetItem(actor, play, originalGetItemId, xzRange, yRange);
             // A stale native flag must never award an already-collected unique prize again.
-            native = localWorldNativeRepeatPrizes.begin() + 3; // Purple-rupee repeat slot.
+            repeatId = GI_RUPEE_PURPLE;
         }
-        const size_t index = static_cast<size_t>(native - localWorldNativeRepeatPrizes.begin());
-        entry = ItemTableManager::Instance->RetrieveItemEntry(MOD_NONE,
-            gSaveContext.ship.localWorldShuffle.npcRepeatPrizes[index]);
+        entry = ItemTableManager::Instance->RetrieveItemEntry(MOD_NONE, LocalWorldShuffle_GetRepeatPrize(play, repeatId));
+        if (!BombchuBag_CanAcquireEntry(entry)) {
+            entry = ItemTableManager::Instance->RetrieveItemEntry(MOD_NONE, GI_RUPEE_PURPLE);
+        }
     }
+    if (!BombchuBag_CanAcquireEntry(entry)) return false;
     entry.getItemFrom = ITEM_FROM_NPC;
     // Preserve the native talk/cutscene/range checks, then substitute the entry.
     // The generic entry-offer bridge has different cutscene gating from this path.
@@ -1395,9 +2084,67 @@ extern "C" s32 LocalWorldShuffle_IsCollected(Actor* actor, PlayState* play, s16 
     auto* placement = LocalWorldPlacement(actor, play, params);
     return placement != nullptr && placement->collected;
 }
+static bool LocalWorldShuffle_IsEquipmentReward(u16 item) {
+    return item == RG_DEKU_SHIELD || item == RG_HYLIAN_SHIELD || item == RG_GORON_TUNIC || item == RG_ZORA_TUNIC;
+}
+
+static bool localWorldEquipmentGrantInProgress = false;
+
+extern "C" s32 LocalWorldShuffle_EquipmentGrantInProgress(void) {
+    return localWorldEquipmentGrantInProgress;
+}
+
+extern "C" s32 LocalWorldShuffle_CommitEquipment(PlayState* play, GetItemEntry entry) {
+    if (entry.equipmentTreasureFlag) {
+        const u8 flag = entry.equipmentTreasureFlag - 1;
+        if (!Inventory_EquipmentStacksEnabled() || entry.equipmentScene != play->sceneNum || flag >= 32 ||
+            entry.modIndex != MOD_NONE || entry.itemId > UINT8_MAX ||
+            !Inventory_EquipmentStackMask(static_cast<u8>(entry.itemId)) ||
+            !Inventory_CanAddEquipmentCopy(static_cast<u8>(entry.itemId)) ||
+            localWorldEquipmentGrantInProgress || Flags_GetTreasure(play, flag)) {
+            return true;
+        }
+        LocalShuffleRestore reset{[] { localWorldEquipmentGrantInProgress = false; }};
+        localWorldEquipmentGrantInProgress = true;
+        Item_Give(play, static_cast<u8>(entry.itemId));
+        Flags_SetTreasure(play, flag);
+        return true;
+    }
+    if (!entry.equipmentCheck) return false;
+    // A tagged delivery owns its grant, including stale or repeated callbacks.
+    if (!IS_LOCAL_WORLD_SHUFFLE || localWorldEquipmentGrantInProgress || entry.modIndex != MOD_NONE ||
+        entry.itemId > UINT8_MAX || !Inventory_CanAddEquipmentCopy(static_cast<u8>(entry.itemId))) return true;
+    const u16 check = entry.equipmentCheck - 1;
+    auto& world = gSaveContext.ship.localWorldShuffle;
+    if (world.state != LOCAL_WORLD_SHUFFLE_READY || world.placementCount > LOCAL_WORLD_SHUFFLE_MAX_CHECKS) return true;
+    for (u16 i = 0; i < world.placementCount; ++i) {
+        auto& placement = world.placements[i];
+        if (placement.check != check) continue;
+        if (placement.collected || !LocalWorldShuffle_IsEquipmentReward(placement.item) ||
+            Rando::StaticData::RetrieveItem(static_cast<RandomizerGet>(placement.item)).GetGIEntry_Copy().itemId !=
+                entry.itemId) return true;
+        localWorldEquipmentGrantInProgress = true;
+        LocalShuffleRestore reset{[] { localWorldEquipmentGrantInProgress = false; }};
+        Item_Give(play, static_cast<u8>(entry.itemId));
+        placement.collected = 1;
+        const auto collection =
+            Rando::StaticData::GetLocation(static_cast<RandomizerCheck>(check))->GetCollectionCheck();
+        if (collection.scene == play->sceneNum) {
+            if (collection.type == SPOILER_CHK_COLLECTABLE) Flags_SetCollectible(play, collection.flag);
+            if (collection.type == SPOILER_CHK_CHEST && play->sceneNum != SCENE_GROTTOS) {
+                Flags_SetTreasure(play, collection.flag);
+            }
+        }
+        return true;
+    }
+    return true;
+}
+
 extern "C" void LocalWorldShuffle_Collect(Actor* actor, PlayState* play, s16 params) {
     auto* placement = LocalWorldPlacement(actor, play, params);
     if (placement != nullptr) {
+        if (ProgressionInsurance_DefersWorldReceipt(placement->check, placement->item) ||
+            LocalWorldShuffle_IsEquipmentReward(placement->item)) return;
         placement->collected = 1;
         const auto collection = Rando::StaticData::GetLocation(
             static_cast<RandomizerCheck>(placement->check))->GetCollectionCheck();
@@ -1414,29 +2161,47 @@ extern "C" void LocalWorldShuffle_Collect(Actor* actor, PlayState* play, s16 par
 extern "C" GetItemEntry LocalWorldShuffle_GetEntry(Actor* actor, PlayState* play, s16 params) {
     auto* placement = LocalWorldPlacement(actor, play, params);
     if (placement == nullptr) return GET_ITEM_NONE;
-    auto entry = placement->item == RG_ICE_TRAP ? ItemTableManager::Instance->RetrieveItemEntry(MOD_NONE, GI_ICE_TRAP) :
-        Rando::StaticData::RetrieveItem(static_cast<RandomizerGet>(placement->item)).GetGIEntry_Copy();
-    if (placement->item == RG_ICE_TRAP) {
+    const u16 replacement = ProgressionInsurance_ReplacementForCheck(&gSaveContext, placement->check);
+    const u16 item = replacement == RG_NONE ? placement->item : replacement;
+    auto entry = item == RG_CHILD_WALLET ? ForestSwordQuest_GetWalletEntry() :
+        item == RG_ICE_TRAP ? ItemTableManager::Instance->RetrieveItemEntry(MOD_NONE, GI_ICE_TRAP) :
+        Rando::StaticData::RetrieveItem(static_cast<RandomizerGet>(item)).GetGIEntry_Copy();
+    if (item == RG_ICE_TRAP) {
         // Vanilla deliberately leaves the ice-trap table entry empty. Preserve its
         // ID so the chest offer is negative/nonzero and selects opening, not grabbing.
         // The player then handles GI_ICE_TRAP through the ordinary freezing path.
         entry.getItemId = GI_ICE_TRAP;
     }
+    if (replacement != RG_NONE) entry.field |= 0x80;
     entry = LocalWorldShuffle_ResolveUpgrade(entry);
     entry.getItemFrom = actor->id == ACTOR_EN_BOX ? ITEM_FROM_CHEST : ITEM_FROM_FREESTANDING;
-    return entry;
+    if (replacement == RG_NONE && LocalWorldShuffle_IsEquipmentReward(placement->item)) {
+        entry.equipmentCheck = placement->check + 1;
+    }
+    return ProgressionInsurance_TagWorldEntry(entry, placement->check, placement->item);
 }
 extern "C" s32 LocalWorldShuffle_CanCollect(Actor* actor, PlayState* play, s16 params) {
     auto* placement = LocalWorldPlacement(actor, play, params);
     if (placement == nullptr) return true;
     auto item = static_cast<RandomizerGet>(placement->item);
-    return LocalWorldItemAgeAllowed(item, LINK_IS_ADULT);
+    const auto entry = LocalWorldShuffle_GetEntry(actor, play, params);
+    return LocalWorldItemAgeAllowed(item, LINK_IS_ADULT) && BombchuBag_CanAcquireEntry(entry) &&
+           (!entry.equipmentCheck || Inventory_CanAddEquipmentCopy(static_cast<u8>(entry.itemId)));
 }
 extern "C" s32 LocalWorldShuffle_OfferPickup(Actor* actor, PlayState* play, s16 params) {
     if (!LocalWorldShuffle_HasCheck(actor, play, params)) return false;
     if (LocalWorldShuffle_IsCollected(actor, play, params)) {
         Actor_Kill(actor);
     } else if (Actor_HasParent(actor, play)) {
+        const auto entry = LocalWorldShuffle_GetEntry(actor, play, params);
+        if (entry.equipmentCheck) {
+            const auto* player = GET_PLAYER(play);
+            if (!(player->stateFlags1 & PLAYER_STATE1_GETTING_ITEM) ||
+                player->getItemEntry.equipmentCheck != entry.equipmentCheck) {
+                actor->parent = nullptr;
+            }
+            return true;
+        }
         LocalWorldShuffle_Collect(actor, play, params);
         Actor_Kill(actor);
     } else if (LocalWorldShuffle_CanCollect(actor, play, params)) {

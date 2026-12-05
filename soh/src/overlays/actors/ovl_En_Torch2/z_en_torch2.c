@@ -6,6 +6,7 @@
 
 #include "z_en_torch2.h"
 #include "objects/object_torch2/object_torch2.h"
+#include "soh/Enhancements/NewGameConfig.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
@@ -142,6 +143,9 @@ void EnTorch2_Init(Actor* thisx, PlayState* play2) {
     this->heldItemAction = this->heldItemId = PLAYER_IA_SWORD_MASTER;
     Player_SetModelGroup(this, PLAYER_MODELGROUP_SWORD_AND_SHIELD);
     play->playerInit(this, play, &gDarkLinkSkel);
+    if (NEW_GAME_IS_FIELD_POPULATION_ACTOR(thisx, play)) {
+        thisx->world.rot.z = thisx->shape.rot.z = 0;
+    }
     this->actor.naviEnemyId = 0x26;
     this->cylinder.base.acFlags = AC_ON | AC_TYPE_PLAYER;
     this->meleeWeaponQuads[0].base.atFlags = this->meleeWeaponQuads[1].base.atFlags = AT_ON | AT_TYPE_ENEMY;
@@ -165,6 +169,9 @@ void EnTorch2_Init(Actor* thisx, PlayState* play2) {
     sJumpslashFlag = false;
     sCounterState = sStaggerTimer = sStaggerCount = 0;
     sLastSwordAnim = 0;
+    if (NEW_GAME_IS_FIELD_POPULATION_ACTOR(thisx, play)) {
+        sDeathFlag = false;
+    }
     sAlpha = 95;
     sSpawnPoint = this->actor.home.pos;
 }
@@ -611,9 +618,11 @@ void EnTorch2_Update(Actor* thisx, PlayState* play2) {
     // Handles Dark Link being damaged
 
     if ((this->actor.colChkInfo.health == 0) && sDeathFlag) {
-        this->csAction = 0x18;
-        this->csActor = &player->actor;
-        this->cv.haltActorsDuringCsAction = true;
+        if (!NEW_GAME_IS_FIELD_POPULATION_ACTOR(thisx, play)) {
+            this->csAction = 0x18;
+            this->csActor = &player->actor;
+            this->cv.haltActorsDuringCsAction = true;
+        }
         sDeathFlag = false;
     }
     if ((this->invincibilityTimer == 0) && (this->actor.colChkInfo.health != 0) &&
@@ -631,7 +640,7 @@ void EnTorch2_Update(Actor* thisx, PlayState* play2) {
             sDeathFlag++;
             sActionState = ENTORCH2_DEATH;
             Enemy_StartFinishingBlow(play, &this->actor);
-            Item_DropCollectibleRandom(play, &this->actor, &thisx->world.pos, 0xC0);
+            Item_DropCollectibleRandom(play, &this->actor, &thisx->world.pos, 0xC0, ITEM_DROP_SOURCE_ENEMY);
             this->stateFlags3 &= ~PLAYER_STATE3_PAUSE_ACTION_FUNC;
         } else {
             func_800F5ACC(NA_BGM_MINI_BOSS);

@@ -199,11 +199,7 @@ void BgHakaTubo_DropCollectible(BgHakaTubo* this, PlayState* play) {
             }
         } else if (Flags_GetCollectible(play, this->dyna.actor.params) != 0) {
             // If small key already collected, drop recovery heart instead
-            if (CVarGetInteger(CVAR_ENHANCEMENT("NoHeartDrops"), 0)) {
-                collectibleParams = -1;
-            } else {
-                collectibleParams = ITEM00_HEART;
-            }
+            collectibleParams = ITEM00_HEART;
             Sfx_PlaySfxCentered(NA_SE_SY_TRE_BOX_APPEAR);
         } else {
             // Drops a small key and sets a collect flag
@@ -211,7 +207,7 @@ void BgHakaTubo_DropCollectible(BgHakaTubo* this, PlayState* play) {
             Sfx_PlaySfxCentered(NA_SE_SY_CORRECT_CHIME);
         }
         if (collectibleParams != -1) {
-            collectible = Item_DropCollectible(play, &spawnPos, collectibleParams);
+            collectible = Item_DropCollectibleFromSource(play, &spawnPos, collectibleParams, ITEM_DROP_SOURCE_CONTAINER);
             if (collectible != NULL) {
                 collectible->actor.velocity.y = 15.0f;
                 collectible->actor.world.rot.y = this->dyna.actor.shape.rot.y;

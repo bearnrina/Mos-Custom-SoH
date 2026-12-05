@@ -1,8 +1,11 @@
+#include "soh/Enhancements/MoDebugMode.h"
 #include "global.h"
 #include "soh/Enhancements/game-interactor/vanilla-behavior/GIVanillaBehavior.h"
 #include "vt.h"
 
 #include <string.h>
+#include <stdlib.h>
+#include "soh/Enhancements/NewGameConfig.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/Enhancements/randomizer/savefile.h"
@@ -15,7 +18,7 @@
 #define NUM_DUNGEONS 8
 #define NUM_COWS 10
 
-void Save_LoadFile(void);
+s32 Save_LoadFile(void);
 
 void BossRush_InitSave(void);
 
@@ -74,12 +77,12 @@ static s16 sDungeonEntrances[] = {
  *  - Give and equip master sword if player is adult and doesnt have kokiri sword (bug?)
  *  - Revert any trade items that spoil
  */
-void Sram_OpenSave() {
+s32 Sram_OpenSave() {
     u16 i;
     u16 j;
     u8* ptr;
 
-    Save_LoadFile();
+    if (!Save_LoadFile()) return false;
 
     switch (gSaveContext.savedSceneNum) {
         case SCENE_DEKU_TREE:
@@ -226,23 +229,14 @@ void Sram_OpenSave() {
     }
 
     gSaveContext.magicLevel = 0;
+    return true;
 }
 
-s32 Sram_InitSave(FileChooseContext* fileChooseCtx) {
+// One initialization sequence for normal creation and unpublished Locked staging.
+static void Sram_InitializeNewFile(FileChooseContext* fileChooseCtx) {
     u16 offset;
-    u16 j;
-    u16* ptr;
-    u16 checksum;
-
-    const u16 titleDayTime = gSaveContext.dayTime;
-    if (fileChooseCtx->questType[fileChooseCtx->buttonIndex] == QUEST_LOCAL_WORLD_SHUFFLE) {
-        if (LocalWorldShuffle_HasReviewedSeed()) {
-            return LocalWorldShuffle_CommitReviewedSeed(Save_GetSaveMetaInfo(fileChooseCtx->buttonIndex)->playerName);
-        }
-        LocalWorldShuffle_PrepareSeedReview();
-    }
     if (fileChooseCtx->questType[fileChooseCtx->buttonIndex] == QUEST_LOCAL_WORLD_SHUFFLE ||
-        fileChooseCtx->buttonIndex != 0 || !CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0)) {
+        fileChooseCtx->buttonIndex != 0 || !MoDebugModeEnabled()) {
         Sram_InitNewSave();
     } else {
         Sram_InitDebugSave();
@@ -260,7 +254,7 @@ s32 Sram_InitSave(FileChooseContext* fileChooseCtx) {
     }
 
     if (fileChooseCtx->questType[fileChooseCtx->buttonIndex] != QUEST_LOCAL_WORLD_SHUFFLE &&
-        (fileChooseCtx->buttonIndex == 0 && CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0))) {
+        (fileChooseCtx->buttonIndex == 0 && MoDebugModeEnabled())) {
         gSaveContext.cutsceneIndex = 0;
     }
 
@@ -280,7 +274,7 @@ s32 Sram_InitSave(FileChooseContext* fileChooseCtx) {
         gSaveContext.ship.quest.id = currentQuest;
         if (currentQuest != QUEST_RANDOMIZER &&
             !(fileChooseCtx->questType[fileChooseCtx->buttonIndex] != QUEST_LOCAL_WORLD_SHUFFLE &&
-              fileChooseCtx->buttonIndex == 0 && CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0))) {
+              fileChooseCtx->buttonIndex == 0 && MoDebugModeEnabled())) {
             s32 startingHearts = CVarGetInteger(CVAR_ENHANCEMENT("StartingHearts"), 3);
 
             if (startingHearts < 1) {
@@ -294,6 +288,80 @@ s32 Sram_InitSave(FileChooseContext* fileChooseCtx) {
             gSaveContext.health = gSaveContext.healthCapacity;
         }
     }
+
+}
+
+s32 Sram_StageLocalShuffle(FileChooseContext* fileChooseCtx) {
+    const u8 slot = fileChooseCtx->buttonIndex;
+    if (!fileChooseCtx->localShuffleActive || slot >= 3 || slot != fileChooseCtx->localShuffleSlot ||
+        fileChooseCtx->questType[slot] != QUEST_LOCAL_WORLD_SHUFFLE ||
+        Save_GetSaveMetaInfo(slot)->valid || LocalWorldShuffle_IsGenerating() ||
+        NewGameConfig_ValidateForCreation(&fileChooseCtx->localShuffleConfig, QUEST_LOCAL_WORLD_SHUFFLE)) return false;
+    const bool enemyOnlyLayout = NewGameConfig_UsesEnemyOnlyBaseLayout(&fileChooseCtx->localShuffleConfig);
+    const s32 diagnosticMode = NewGameConfig_LakeDiagnostic();
+    const bool diagnosticEnemyOnlyMasterQuest = enemyOnlyLayout &&
+        ((fileChooseCtx->localShuffleConfig.enemyRulesVersion == NEW_GAME_HYBRID_ENEMY_RULES_V14 && diagnosticMode == 28) ||
+         (fileChooseCtx->localShuffleConfig.enemyRulesVersion == NEW_GAME_HYBRID_ENEMY_RULES_V15 && diagnosticMode == 31) ||
+         (fileChooseCtx->localShuffleConfig.enemyRulesVersion == NEW_GAME_HYBRID_ENEMY_RULES_V16 && diagnosticMode == 34) ||
+         (fileChooseCtx->localShuffleConfig.enemyRulesVersion == NEW_GAME_HYBRID_ENEMY_RULES_V17 && diagnosticMode == 36) ||
+         (fileChooseCtx->localShuffleConfig.enemyRulesVersion == NEW_GAME_HYBRID_ENEMY_RULES_V18 && diagnosticMode == 39));
+    const bool productionLayout = !diagnosticMode;
+    const bool masterQuest = productionLayout ? fileChooseCtx->localShuffleMasterQuest
+                                               : diagnosticEnemyOnlyMasterQuest;
+    if ((productionLayout || enemyOnlyLayout) &&
+        !(masterQuest ? ResourceMgr_GameHasMasterQuest() : ResourceMgr_GameHasOriginal())) return false;
+    LocalWorldShuffle_CancelSeedReview();
+    const u64 token = LocalWorldShuffle_AllocateSessionToken();
+    if (!token) return false;
+    SaveContext* title = malloc(sizeof(SaveContext));
+    SaveContext* initialized = malloc(sizeof(SaveContext));
+    if (!title || !initialized) { free(title); free(initialized); return false; }
+    *title = gSaveContext;
+    gSaveContext.fileNum = slot;
+    gSaveContext.ship.quest.id = QUEST_LOCAL_WORLD_SHUFFLE;
+    Sram_InitializeNewFile(fileChooseCtx); // Includes the established extension callback order.
+    memset(gSaveContext.playerName,
+           gSaveContext.ship.filenameLanguage == NAME_LANGUAGE_PAL ? 0x3E : 0xDF, 8);
+    if (NewGameConfig_IsSkulltulaOnly(&fileChooseCtx->localShuffleConfig)) {
+        fileChooseCtx->localShuffleConfig.skulltulaSeed = (u32)osGetTime();
+        fileChooseCtx->localShuffleConfig.skulltulaMasterQuest = masterQuest;
+    } else if (productionLayout && enemyOnlyLayout) {
+        fileChooseCtx->localShuffleConfig.enemySeed = Rand_Next() ^ (u32)osGetTime();
+    }
+    gSaveContext.ship.newGameConfig = fileChooseCtx->localShuffleConfig;
+    if (productionLayout || enemyOnlyLayout) {
+        gSaveContext.ship.localWorldShuffle.masterQuest = masterQuest;
+    }
+    *initialized = gSaveContext;
+    gSaveContext = *title; // Stage must capture the title, never the initialized candidate.
+    free(title);
+    fileChooseCtx->localShuffleToken = token;
+    const s32 staged = LocalWorldShuffle_StageLockedCandidate(initialized,
+        &fileChooseCtx->localShuffleConfig, slot, token);
+    free(initialized);
+    return staged;
+}
+
+s32 Sram_InitSave(FileChooseContext* fileChooseCtx) {
+    // Explicit session ownership prevents a failed Locked commit from falling back to Legacy/writer paths.
+    if (fileChooseCtx->localShuffleActive) {
+        const u8 slot = fileChooseCtx->buttonIndex;
+        if (slot >= 3 || slot != fileChooseCtx->localShuffleSlot ||
+            fileChooseCtx->questType[slot] != QUEST_LOCAL_WORLD_SHUFFLE) return false;
+        const s32 committed = LocalWorldShuffle_CommitLockedReviewedSeed(slot, fileChooseCtx->localShuffleToken,
+            &fileChooseCtx->localShuffleConfig, Save_GetSaveMetaInfo(slot)->playerName);
+        if (committed) { fileChooseCtx->localShuffleActive = false; fileChooseCtx->localShuffleToken = 0; }
+        return committed;
+    }
+    const u16 titleDayTime = gSaveContext.dayTime;
+    if (fileChooseCtx->questType[fileChooseCtx->buttonIndex] == QUEST_LOCAL_WORLD_SHUFFLE) {
+        if (LocalWorldShuffle_HasReviewedSeed()) {
+            return LocalWorldShuffle_CommitReviewedSeed(fileChooseCtx->buttonIndex,
+                Save_GetSaveMetaInfo(fileChooseCtx->buttonIndex)->playerName);
+        }
+        LocalWorldShuffle_PrepareSeedReview();
+    }
+    Sram_InitializeNewFile(fileChooseCtx);
 
     if (IS_LOCAL_WORLD_SHUFFLE) {
         if (!LocalWorldShuffle_Create()) {

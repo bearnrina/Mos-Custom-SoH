@@ -107,8 +107,10 @@ void EnDntDemo_Init(Actor* thisx, PlayState* play2) {
     this->actor.flags &= ~ACTOR_FLAG_ATTENTION_ENABLED;
     this->actionFunc = EnDntDemo_Judge;
 
+    const s32 shuffledSword = IS_LOCAL_WORLD_SHUFFLE &&
+                             gSaveContext.ship.newGameConfig.itemRulesVersion >= NEW_GAME_LOCAL_WORLD_RULES_V3;
     if (ForestSwordQuest_IsEnabled() &&
-        (!CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_KOKIRI) ||
+        (shuffledSword || !CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_KOKIRI) ||
          Flags_GetRandomizerInf(RAND_INF_OBTAINED_LOST_WOODS_SWORD_CHEST))) {
         // The elder occupies the left platform at (4050, -20, 1000).
         // Mirror its X across the audience center for the empty right platform.

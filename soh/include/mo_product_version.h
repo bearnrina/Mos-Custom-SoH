@@ -1,0 +1,10 @@
+#ifndef SOH_MO_PRODUCT_VERSION_H
+#define SOH_MO_PRODUCT_VERSION_H
+
+#define MO_PRODUCT_NAME "Mo's Custom SoH"
+#define MO_PRODUCT_VERSION "v0.3.0 Beta"
+#define MO_PRODUCT_EDITION "Local Shuffle Edition"
+#define MO_PRODUCT_TITLE MO_PRODUCT_NAME " - " MO_PRODUCT_VERSION
+#define MO_PRODUCT_VERSION_WIN32 0, 3, 0, 0
+
+#endif

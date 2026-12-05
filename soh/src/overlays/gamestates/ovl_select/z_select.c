@@ -5,6 +5,7 @@
  */
 
 #include <libultraship/libultra.h>
+#include "soh/Enhancements/MoDebugMode.h"
 #include "global.h"
 #include "vt.h"
 
@@ -1794,6 +1795,11 @@ void Select_Draw(SelectContext* this) {
 }
 
 void Select_Main(GameState* thisx) {
+    if (MoFraudProtectionEnabled()) {
+        thisx->running = false;
+        SET_NEXT_GAMESTATE(thisx, TitleSetup_Init, GameState);
+        return;
+    }
     SelectContext* this = (SelectContext*)thisx;
 
     if (this->isBetterWarp != CVarGetInteger(CVAR_DEVELOPER_TOOLS("BetterDebugWarpScreen"), 1)) {

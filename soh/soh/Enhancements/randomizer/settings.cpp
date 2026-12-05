@@ -4,6 +4,7 @@
 #include <ship/window/Window.h>
 
 #include "settings.h"
+#include "LocalWorldShuffle.h"
 #include "trial.h"
 #include "dungeon.h"
 #include "soh/Enhancements/randomizer/randomizerTypes.h"
@@ -2635,6 +2636,7 @@ const OptionGroup& Settings::GetOptionGroup(const RandomizerSettingGroupKey key)
 }
 
 void Settings::UpdateAllOptions() {
+    LocalWorldShuffle_WaitForSharedState();
     for (auto& option : mOptions) {
         option.RunCallback();
     }
@@ -3131,6 +3133,7 @@ void Settings::SetAllToContext() {
 }
 
 void Settings::RandomizeAllSettings() {
+    LocalWorldShuffle_WaitForSharedState();
     // Randomize all settings except tricks
     for (int i = 0; i < RSK_MAX; i++) {
         switch (static_cast<RandomizerSettingKey>(i)) {

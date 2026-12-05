@@ -1,3 +1,4 @@
+#include "soh/Enhancements/NewGameConfig.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
@@ -7,8 +8,10 @@
 #include "soh/Enhancements/randomizer/SkeletonKeyShop.h"
 #include "soh/Enhancements/randomizer/FishingPoleShop.h"
 #include "soh/Enhancements/randomizer/GoronKeyRingsShop.h"
+#include "soh/Enhancements/randomizer/LocalWorldWalletRules.h"
 #include "soh/Enhancements/randomizer/ForestSwordQuest.h"
 #include "soh/Enhancements/custom-message/CustomMessageManager.h"
+#include "ShopDialogue.inc"
 
 extern "C" {
 #include <soh_assets.h>
@@ -27,7 +30,7 @@ static uint8_t rocsUseCount = 0;
 static uint8_t groundTimer = 0;
 static f32 effectsScale = 1.0f;
 
-// Goron shop key rings use normal-save progression and never consult seed dungeon settings.
+// Goron shop key rings use save progression to determine stock.
 struct GoronShopRing {
     s16 randomizerGet;
     RandomizerInf ownershipFlag;
@@ -63,11 +66,7 @@ static bool GoronKeyRingsShop_HasMedallion(s16 medallion) {
     return medallion >= 0 && CHECK_QUEST_ITEM(medallion);
 }
 
-extern "C" s16 GoronKeyRingsShop_GetStock(void) {
-    // The Light Medallion also keeps the shop unlocked after returning to childhood.
-    if (IS_RANDO || (!LINK_IS_ADULT && !CHECK_QUEST_ITEM(QUEST_MEDALLION_LIGHT))) {
-        return -1;
-    }
+static s32 GoronKeyRingsShop_GetPrimary(void) {
     s32 primary = 0;
     if (CHECK_QUEST_ITEM(QUEST_MEDALLION_FOREST) && CHECK_QUEST_ITEM(QUEST_MEDALLION_FIRE) &&
         CHECK_QUEST_ITEM(QUEST_MEDALLION_WATER) && CHECK_QUEST_ITEM(QUEST_MEDALLION_SPIRIT) &&
@@ -82,9 +81,25 @@ extern "C" s16 GoronKeyRingsShop_GetStock(void) {
     } else if (CHECK_QUEST_ITEM(QUEST_MEDALLION_FOREST)) {
         primary = 1;
     }
+    return primary;
+}
+
+static bool GoronKeyRingsShop_IsSecondary(s32 index) {
+    return index >= 5 && index <= 7;
+}
+
+extern "C" s16 GoronKeyRingsShop_GetStock(void) {
+    // The Light Medallion also keeps the shop unlocked after returning to childhood.
+    if (IS_RANDO || (!LINK_IS_ADULT && !CHECK_QUEST_ITEM(QUEST_MEDALLION_LIGHT))) {
+        return -1;
+    }
+    const s32 primary = GoronKeyRingsShop_GetPrimary();
     const GoronShopRing& ring = goronShopRings[primary];
     if (!Flags_GetRandomizerInf(ring.ownershipFlag) && !GoronKeyRingsShop_HasMedallion(ring.medallion)) {
         return GORON_KEY_RING_SHOP_FIRST_ID + primary;
+    }
+    if (!Flags_GetRandomizerInf(ring.ownershipFlag) || (gSaveContext.ship.goronSecondaryStages & (1U << primary))) {
+        return -1;
     }
     // Fallback order: Well, Fortress, Training Ground. Purchased rings never return.
     const s32 fallback[] = { 5, 7, 6 };
@@ -116,12 +131,16 @@ extern "C" void GoronKeyRingsShop_Give(s16 randomizerGet) {
     if (IS_RANDO) {
         return;
     }
-    for (const GoronShopRing& ring : goronShopRings) {
+    for (s32 index = 0; index < GORON_KEY_RING_SHOP_COUNT; ++index) {
+        const GoronShopRing& ring = goronShopRings[index];
         if (ring.randomizerGet == randomizerGet) {
             if (Flags_GetRandomizerInf(ring.ownershipFlag)) {
                 return;
             }
-            s32 count = IS_MASTER_QUEST ? ring.mqKeys : ring.vanillaKeys;
+            const bool localMasterQuest = IS_LOCAL_WORLD_SHUFFLE &&
+                NewGameConfig_LocalWorldRules(&gSaveContext.ship.newGameConfig) >= NEW_GAME_LOCAL_WORLD_RULES_V6 &&
+                gSaveContext.ship.localWorldShuffle.masterQuest;
+            s32 count = IS_MASTER_QUEST || localMasterQuest ? ring.mqKeys : ring.vanillaKeys;
             // Never reduce existing keys or recorded totals; a ring supplies one full set.
             if (gSaveContext.inventory.dungeonKeys[ring.scene] < count) {
                 gSaveContext.inventory.dungeonKeys[ring.scene] = count;
@@ -129,10 +148,129 @@ extern "C" void GoronKeyRingsShop_Give(s16 randomizerGet) {
             if (gSaveContext.ship.stats.dungeonKeys[ring.scene] < count) {
                 gSaveContext.ship.stats.dungeonKeys[ring.scene] = count;
             }
+            if (GoronKeyRingsShop_IsSecondary(index)) {
+                gSaveContext.ship.goronSecondaryStages |= 1U << GoronKeyRingsShop_GetPrimary();
+            }
             Flags_SetRandomizerInf(ring.ownershipFlag);
             return;
         }
     }
+}
+
+extern "C" void GoronKeyRingsShop_ImportLegacy(void) {
+    if (IS_RANDO || IS_BOSS_RUSH) {
+        return;
+    }
+    const s32 primary = GoronKeyRingsShop_GetPrimary();
+    if (Flags_GetRandomizerInf(goronShopRings[primary].ownershipFlag)) {
+        // Old saves have no purchase timestamp. Conservatively close this stage if any secondary was bought.
+        for (s32 index = 5; index <= 7; ++index) {
+            if (Flags_GetRandomizerInf(goronShopRings[index].ownershipFlag)) {
+                gSaveContext.ship.goronSecondaryStages |= 1U << primary;
+                break;
+            }
+        }
+    }
+    // Debug and maxed initializers populate even the child dungeons that have no native Small Keys.
+    const bool syntheticInventory = gSaveContext.inventory.dungeonKeys[SCENE_DEKU_TREE] > 0 ||
+                                    gSaveContext.inventory.dungeonKeys[SCENE_DODONGOS_CAVERN] > 0 ||
+                                    gSaveContext.inventory.dungeonKeys[SCENE_JABU_JABU] > 0;
+    if (!syntheticInventory) {
+        for (const GoronShopRing& ring : goronShopRings) {
+            const s8 carried = gSaveContext.inventory.dungeonKeys[ring.scene];
+            if (carried > 0 && !Flags_GetRandomizerInf(ring.ownershipFlag)) {
+                gSaveContext.ship.collectedSmallKeys[ring.scene] = carried;
+            }
+        }
+    }
+}
+
+extern "C" s32 GoronKeyRingsShop_UnlocksSmallKeyDoor(PlayState* play) {
+    if (!play || IS_RANDO || IS_BOSS_RUSH || play->sceneNum != gSaveContext.mapIndex) {
+        return false;
+    }
+    for (const GoronShopRing& ring : goronShopRings) {
+        if (play->sceneNum == ring.scene) {
+            return Flags_GetRandomizerInf(ring.ownershipFlag);
+        }
+    }
+    return false;
+}
+
+extern "C" void GoronKeyRingsShop_RecordCollectedKey(s32 dungeon) {
+    if (IS_RANDO || IS_BOSS_RUSH) {
+        return;
+    }
+    for (const GoronShopRing& ring : goronShopRings) {
+        if (ring.scene == dungeon) {
+            auto& collected = gSaveContext.ship.collectedSmallKeys[dungeon];
+            if (collected < gSaveContext.inventory.dungeonKeys[dungeon]) {
+                ++collected;
+            }
+            return;
+        }
+    }
+}
+
+extern "C" void GoronKeyRingsShop_RecordSpentKey(s32 dungeon) {
+    if (!IS_RANDO && !IS_BOSS_RUSH && dungeon >= 0 &&
+        dungeon < ARRAY_COUNT(gSaveContext.ship.collectedSmallKeys) && gSaveContext.ship.collectedSmallKeys[dungeon]) {
+        --gSaveContext.ship.collectedSmallKeys[dungeon];
+    }
+}
+
+extern "C" s32 GoronSpareKeys_IsEnabled(PlayState* play) {
+    return play && play->sceneNum == SCENE_GORON_SHOP && !IS_RANDO && !IS_BOSS_RUSH &&
+           (((LINK_IS_ADULT || CHECK_QUEST_ITEM(QUEST_MEDALLION_LIGHT)) &&
+             NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("KeyRingsInGoronShop"))) ||
+            NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("SkeletonKeyInKakarikoBazaar")));
+}
+
+static s32 GoronSpareKeys_CountForRing(const GoronShopRing& ring) {
+    // Gerudo Fortress's dedicated door actor never checks the Skeleton Key.
+    const bool skeletonKeyCovers = ring.scene != SCENE_THIEVES_HIDEOUT && SkeletonKeyShop_UnlocksDoors(gPlayState);
+    const s8 carried = gSaveContext.inventory.dungeonKeys[ring.scene];
+    if (carried <= 0 || (!skeletonKeyCovers && !Flags_GetRandomizerInf(ring.ownershipFlag))) {
+        return 0;
+    }
+    return std::min<s32>(carried, gSaveContext.ship.collectedSmallKeys[ring.scene]);
+}
+
+extern "C" s32 GoronSpareKeys_Count(void) {
+    if (!GoronSpareKeys_IsEnabled(gPlayState)) {
+        return 0;
+    }
+    s32 total = 0;
+    for (const GoronShopRing& ring : goronShopRings) {
+        total += GoronSpareKeys_CountForRing(ring);
+    }
+    return total;
+}
+
+static constexpr s32 SPARE_SMALL_KEY_PRICE = 10;
+
+extern "C" s32 GoronSpareKeys_TrySell(PlayState* play, s32 expectedCount) {
+    if (play != gPlayState || !GoronSpareKeys_IsEnabled(play)) {
+        return 0;
+    }
+    const s32 count = GoronSpareKeys_Count();
+    if (count <= 0 || count != expectedCount) {
+        return 0;
+    }
+    const s32 payment = count * SPARE_SMALL_KEY_PRICE;
+    if (gSaveContext.rupeeAccumulator != 0 || gSaveContext.ship.pendingSale != ITEM_NONE ||
+        (ForestSwordQuest_RequiresWallet() && !ForestSwordQuest_HasWallet()) ||
+        payment > CUR_CAPACITY(UPG_WALLET) - gSaveContext.rupees) {
+        return -1;
+    }
+    // SaveManager snapshots the complete context on the game thread. Settle both sides here.
+    for (const GoronShopRing& ring : goronShopRings) {
+        const s32 sold = GoronSpareKeys_CountForRing(ring);
+        gSaveContext.inventory.dungeonKeys[ring.scene] -= sold;
+        gSaveContext.ship.collectedSmallKeys[ring.scene] -= sold;
+    }
+    gSaveContext.rupees += payment;
+    return count;
 }
 
 extern "C" GetItemEntry FishingPoleShop_GetItemEntry(void) {
@@ -143,7 +281,7 @@ extern "C" GetItemEntry FishingPoleShop_GetItemEntry(void) {
 }
 
 extern "C" s32 FishingPoleShop_IsRequired(void) {
-    return !IS_RANDO && CVarGetInteger(CVAR_ENHANCEMENT("FishingPoleInZoraShop"), 0);
+    return !IS_RANDO && NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("FishingPoleInZoraShop"));
 }
 
 extern "C" s32 FishingPoleShop_IsBlocked(void) {
@@ -168,13 +306,22 @@ extern "C" s32 SkeletonKeyShop_UnlocksDoors(PlayState* play) {
 
 // Normal saves use permanent bag flags; seed saves keep their existing logic.
 extern "C" s32 BombchuBag_IsEnabled(void) {
-    return !IS_RANDO && CVarGetInteger(CVAR_ENHANCEMENT("RequireBombchuBag"), 0);
+    return !IS_RANDO && NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("RequireBombchuBag"));
 }
 
 extern "C" s32 BombchuBag_HasBag(void) {
     return Flags_GetRandomizerInf(RAND_INF_OBTAINED_SHOP_BOMBCHU_BAG) ||
            Flags_GetRandomizerInf(RAND_INF_OBTAINED_SKULLTULA_BOMBCHU_BAG_30) ||
            Flags_GetRandomizerInf(RAND_INF_OBTAINED_SKULLTULA_BOMBCHU_BAG_40);
+}
+
+extern "C" s32 BombchuBag_CanAcquireAmmo(s16 item) {
+    return (item != ITEM_BOMBCHU && item != ITEM_BOMBCHUS_5 && item != ITEM_BOMBCHUS_20) ||
+           !BombchuBag_IsEnabled() || BombchuBag_HasBag();
+}
+
+extern "C" s32 BombchuBag_CanAcquireEntry(GetItemEntry entry) {
+    return entry.modIndex != MOD_NONE || BombchuBag_CanAcquireAmmo(entry.itemId);
 }
 
 extern "C" s32 BombchuBag_GetCapacity(void) {
@@ -264,33 +411,49 @@ void RegisterRocsFeather() {
         std::string text;
         s32 ringIndex = *textId - TEXT_GORON_KEY_RING_DESC_BASE;
         if (ringIndex >= 0 && ringIndex < GORON_KEY_RING_SHOP_COUNT) {
-            text = std::string(goronShopRings[ringIndex].name) + " Key Ring&200 Rupees&All small keys for this area.&One per customer.";
-            text += "\x0B";
+            text = ShopDialogue::Description(std::string(goronShopRings[ringIndex].name) + " Key Ring&200 Rupees",
+                                            "&All small keys for this area.&One per customer.");
         } else if ((ringIndex = *textId - TEXT_GORON_KEY_RING_PROMPT_BASE) >= 0 && ringIndex < GORON_KEY_RING_SHOP_COUNT) {
-            text = std::string(goronShopRings[ringIndex].name) + " Key Ring&200 Rupees&" +
-                   CustomMessage::TWO_WAY_CHOICE() + "Buy&Don't buy";
+            text = ShopDialogue::Purchase(std::string(goronShopRings[ringIndex].name) + " Key Ring", "%r200 Rupees%w");
         } else if ((ringIndex = *textId - TEXT_GORON_KEY_RING_PICKUP_BASE) >= 0 && ringIndex < GORON_KEY_RING_SHOP_COUNT) {
             text = std::string("You got the ") + goronShopRings[ringIndex].name + "&Key Ring!&You received a full set&of its small keys.";
         } else switch (*textId) {
+            case TEXT_GORON_SPARE_MENU:
+            case TEXT_GORON_SPARE_MENU_DISABLED:
+                text = "How can I help?&\x1C%gTalk to owner&Quit&";
+                if (*textId == TEXT_GORON_SPARE_MENU_DISABLED) {
+                    text += CustomMessage::COLOR("\x48");
+                }
+                text += "Sell Spare Keys%w";
+                break;
+            case TEXT_GORON_SPARE_CONFIRM: {
+                const s32 count = GoronSpareKeys_Count();
+                text = "Sell all " + std::to_string(count) + " spare keys?&I'll pay " +
+                       std::to_string(count * SPARE_SMALL_KEY_PRICE) + " Rupees.&\x1B%gYes&No%w";
+                break;
+            }
+            case TEXT_GORON_SPARE_WALLET_FULL:
+                text = "Make room in your wallet&for the full payment,&then come back.\x0B";
+                break;
+            case TEXT_GORON_SPARE_SOLD:
+                text = "Thanks for the spare keys!\x0B";
+                break;
             case TEXT_ROCS_FEATHER_SHOP_DESC:
-                text = "Roc's Feather  99 Rupees&Equip this feather to jump.&Usable by Child and Adult Link.&One per customer.";
-                // OoT's EVENT control code: shop browsing waits for TEXT_STATE_EVENT.
-                text += "\x0B";
+                text = ShopDialogue::Description("Roc's Feather  99 Rupees",
+                                                "&Equip this feather to jump.&Usable by Child and Adult Link.&One per customer.");
                 break;
             case TEXT_ROCS_FEATHER_SHOP_PROMPT:
-                text = "Roc's Feather  99 Rupees&Buy this feather?&" +
-                       CustomMessage::TWO_WAY_CHOICE() + "Buy&Don't buy";
+                text = ShopDialogue::Purchase("Roc's Feather  99 Rupees", "Buy this feather?");
                 break;
             case TEXT_ROCS_FEATHER_SHOP_PICKUP:
                 text = "You got Roc's Feather!&Equip it to an item button&and press it to jump.&It works for both ages.";
                 break;
             case TEXT_BOMBCHU_BAG_SHOP_DESC:
-                text = "Bombchu Bag  200 Rupees&Holds up to 20 Bombchus.&Bombchus are sold separately.&One per customer.";
-                text += "\x0B";
+                text = ShopDialogue::Description("Bombchu Bag  200 Rupees",
+                                                "&Holds up to 20 Bombchus.&Bombchus are sold separately.&One per customer.");
                 break;
             case TEXT_BOMBCHU_BAG_SHOP_PROMPT:
-                text = "Bombchu Bag  200 Rupees&Buy this bag?&" +
-                       CustomMessage::TWO_WAY_CHOICE() + "Buy&Don't buy";
+                text = ShopDialogue::Purchase("Bombchu Bag  200 Rupees", "Buy this bag?");
                 break;
             case TEXT_BOMBCHU_BAG_SHOP_PICKUP:
                 text = "You got a Bombchu Bag!&You can now carry and use&up to 20 Bombchus!";
@@ -313,23 +476,21 @@ void RegisterRocsFeather() {
                 text = "Thank you for breaking&our curse! We hope the&Bombchu Bag serves you well.";
                 break;
             case TEXT_TYCOON_WALLET_SHOP_DESC:
-                text = "Tycoon Wallet  500 Rupees&Holds up to 999 Rupees.&Requires the Giant's Wallet.&One per customer.";
-                text += "\x0B";
+                text = ShopDialogue::Description("Tycoon Wallet  500 Rupees",
+                                                "&Holds up to 999 Rupees.&Requires the Giant's Wallet.&One per customer.");
                 break;
             case TEXT_TYCOON_WALLET_SHOP_PROMPT:
-                text = "Tycoon Wallet  500 Rupees&Buy this wallet?&" +
-                       CustomMessage::TWO_WAY_CHOICE() + "Buy&Don't buy";
+                text = ShopDialogue::Purchase("Tycoon Wallet  500 Rupees", "Buy this wallet?");
                 break;
             case TEXT_TYCOON_WALLET_SHOP_PICKUP:
                 text = "You got a Tycoon Wallet!&You can now carry&up to 999 Rupees!";
                 break;
             case TEXT_FISHING_POLE_SHOP_DESC:
-                text = "Fishing Pole  200 Rupees&Bring your own pole to fish&at the Fishing Pond.&One per customer.";
-                text += "\x0B";
+                text = ShopDialogue::Description("Fishing Pole  200 Rupees",
+                                                "&Bring your own pole to fish&at the Fishing Pond.&One per customer.");
                 break;
             case TEXT_FISHING_POLE_SHOP_PROMPT:
-                text = "Fishing Pole  200 Rupees&Buy this pole?&" +
-                       CustomMessage::TWO_WAY_CHOICE() + "Buy&Don't buy";
+                text = ShopDialogue::Purchase("Fishing Pole  200 Rupees", "Buy this pole?");
                 break;
             case TEXT_FISHING_POLE_SHOP_PICKUP:
                 text = "You got a Fishing Pole!&You can now fish at the&Fishing Pond with your own pole.&It works for both ages.";
@@ -342,12 +503,11 @@ void RegisterRocsFeather() {
                        CustomMessage::TWO_WAY_CHOICE() + "Yes&No";
                 break;
             case TEXT_SKELETON_KEY_SHOP_DESC:
-                text = "Skeleton Key  999 Rupees&Unlocks small-key doors.&Boss keys are still required.&One per customer.";
-                text += "\x0B";
+                text = ShopDialogue::Description("Skeleton Key  999 Rupees",
+                                                "&Unlocks small-key doors.&Boss keys are still required.&One per customer.");
                 break;
             case TEXT_SKELETON_KEY_SHOP_PROMPT:
-                text = "Skeleton Key  999 Rupees&Buy this key?&" +
-                       CustomMessage::TWO_WAY_CHOICE() + "Buy&Don't buy";
+                text = ShopDialogue::Purchase("Skeleton Key  999 Rupees", "Buy this key?");
                 break;
             case TEXT_SKELETON_KEY_SHOP_PICKUP:
                 text = "You got the Skeleton Key!&Small-key doors can now be&unlocked without using keys.&Boss keys are still required.";

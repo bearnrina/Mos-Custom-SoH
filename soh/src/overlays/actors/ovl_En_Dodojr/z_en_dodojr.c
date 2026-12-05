@@ -5,6 +5,7 @@
  */
 
 #include "z_en_dodojr.h"
+#include "soh/Enhancements/NewGameConfig.h"
 #include "overlays/actors/ovl_En_Bom/z_en_bom.h"
 #include "objects/object_dodojr/object_dodojr.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
@@ -85,8 +86,30 @@ void EnDodojr_Init(Actor* thisx, PlayState* play) {
     this->actionFunc = EnDodojr_WaitUnderground;
 }
 
+static s32 EnDodojr_IsLocalFieldSpawn(EnDodojr* this, PlayState* play) {
+    return play->sceneNum == SCENE_HYRULE_FIELD && this->actor.params == 0x6700 &&
+           gSaveContext.ship.newGameConfig.enemyRulesVersion >= NEW_GAME_HYBRID_ENEMY_RULES_V67 &&
+           gSaveContext.ship.newGameConfig.enemyRulesVersion <= NEW_GAME_HYBRID_ENEMY_RULES_CURRENT;
+}
+
+static Actor* EnDodojr_FindLocalBomb(EnDodojr* this, PlayState* play, s32 requireParent) {
+    for (Actor* bomb = play->actorCtx.actorLists[ACTORCAT_EXPLOSIVE].head; bomb; bomb = bomb->next) {
+        if (bomb == this->bomb && bomb->id == ACTOR_EN_BOM && (!requireParent || bomb->parent == &this->actor)) {
+            return bomb;
+        }
+    }
+    return NULL;
+}
+
 void EnDodojr_Destroy(Actor* thisx, PlayState* play) {
     EnDodojr* this = (EnDodojr*)thisx;
+    if (EnDodojr_IsLocalFieldSpawn(this, play)) {
+        Actor* bomb = EnDodojr_FindLocalBomb(this, play, true);
+        if (bomb != NULL) {
+            bomb->parent = NULL;
+        }
+        this->bomb = NULL;
+    }
 
     Collider_DestroyCylinder(play, &this->collider);
 }
@@ -462,6 +485,12 @@ void EnDodojr_CrawlTowardsTarget(EnDodojr* this, PlayState* play) {
 
 void EnDodojr_EatBomb(EnDodojr* this, PlayState* play) {
     EnBom* bomb;
+    if (EnDodojr_IsLocalFieldSpawn(this, play) && EnDodojr_FindLocalBomb(this, play, true) == NULL) {
+        this->bomb = NULL;
+        EnDodojr_SetupCrawlTowardsTarget(this);
+        this->actionFunc = EnDodojr_CrawlTowardsTarget;
+        return;
+    }
 
     if (((s16)this->skelAnime.curFrame - 8) < 4) {
         bomb = (EnBom*)this->bomb;
@@ -595,7 +624,7 @@ void EnDodojr_DeathSequence(EnDodojr* this, PlayState* play) {
 
 void EnDodojr_DropItem(EnDodojr* this, PlayState* play) {
     if (DECR(this->timer3) == 0) {
-        Item_DropCollectibleRandom(play, NULL, &this->actor.world.pos, 0x40);
+        Item_DropCollectibleRandom(play, NULL, &this->actor.world.pos, 0x40, ITEM_DROP_SOURCE_ENEMY);
         Actor_Kill(&this->actor);
     }
 }
@@ -608,6 +637,11 @@ void EnDodojr_WaitFreezeFrames(EnDodojr* this, PlayState* play) {
 
 void EnDodojr_Update(Actor* thisx, PlayState* play) {
     EnDodojr* this = (EnDodojr*)thisx;
+    if (EnDodojr_IsLocalFieldSpawn(this, play) && this->bomb != NULL &&
+        EnDodojr_FindLocalBomb(this, play, false) == NULL) {
+        this->bomb = NULL;
+    }
+
 
     SkelAnime_Update(&this->skelAnime);
     Actor_MoveXZGravity(&this->actor);

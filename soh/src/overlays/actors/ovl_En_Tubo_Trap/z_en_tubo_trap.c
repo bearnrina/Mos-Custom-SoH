@@ -77,7 +77,8 @@ void EnTuboTrap_DropCollectible(EnTuboTrap* this, PlayState* play) {
     s16 param3FF = (params >> 6) & 0x3FF;
 
     if (param3FF >= 0 && param3FF < 0x1A) {
-        Item_DropCollectible(play, &this->actor.world.pos, param3FF | ((params & 0x3F) << 8));
+        Item_DropCollectibleFromOrdinarySource(play, &this->actor.world.pos, param3FF | ((params & 0x3F) << 8),
+                                               ITEM_DROP_SOURCE_ENEMY);
     }
 }
 

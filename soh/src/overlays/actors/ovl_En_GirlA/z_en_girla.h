@@ -36,6 +36,8 @@ typedef struct EnGirlA {
     /* 0x01D4 */ u8 randoSlotIndex; // used by randomizer to determine which slot this item is for id purposes.
 } EnGirlA; // size = 0x01D4
 
+u16 EnGirlA_GetFanfarePrice(EnGirlA* shopItem);
+
 typedef enum {
     /* 0x00 */ SI_DEKU_NUTS_5,
     /* 0x01 */ SI_ARROWS_30,

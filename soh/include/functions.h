@@ -185,7 +185,26 @@ EnItem00* Item_DropCollectible2(PlayState* play, Vec3f* spawnPos, s16 params);
 void EnItem00_CustomItemsParticles(Actor* Parent, PlayState* play, GetItemEntry giEntry);
 void EnItem00_SetupAction(EnItem00* this, EnItem00ActionFunc actionFunc);
 void func_8001E5C8(EnItem00* this, PlayState* play);
-void Item_DropCollectibleRandom(PlayState* play, Actor* fromActor, Vec3f* spawnPos, s16 params);
+typedef enum {
+    ITEM_DROP_SOURCE_UNCLASSIFIED = 0,
+    ITEM_DROP_SOURCE_CONTAINER = 1,
+    ITEM_DROP_SOURCE_ENEMY = 2,
+    ITEM_DROP_SOURCE_ALL = ITEM_DROP_SOURCE_CONTAINER | ITEM_DROP_SOURCE_ENEMY,
+    // Special encounter drops retain the enemy recovery mask.
+    ITEM_DROP_SOURCE_ENEMY_RECOVERY_ONLY = ITEM_DROP_SOURCE_ENEMY | 4,
+} ItemDropSource;
+
+#define CVAR_RUPEE_DROP_MODE CVAR_ENHANCEMENT("RupeeDropMode")
+#define CVAR_AMMO_DROP_MODE CVAR_ENHANCEMENT("AmmoDropMode")
+#define CVAR_BUNDLE_DROP_MODE CVAR_ENHANCEMENT("BundleDropMode")
+#define CVAR_HEART_DROP_MODE CVAR_ENHANCEMENT("HeartDropMode")
+#define CVAR_MAGIC_DROP_MODE CVAR_ENHANCEMENT("MagicJarDropMode")
+
+s32 Item_GetRecoveryDropMode(const char* cvarName);
+EnItem00* Item_DropCollectibleFromSource(PlayState* play, Vec3f* spawnPos, s16 params, ItemDropSource source);
+EnItem00* Item_DropCollectibleFromOrdinarySource(PlayState* play, Vec3f* spawnPos, s16 params, ItemDropSource source);
+void Item_DropCollectibleRandom(PlayState* play, Actor* fromActor, Vec3f* spawnPos, s16 params,
+                                ItemDropSource source);
 void EffectBlureShip_ChangeType(EffectBlure* this, int type);
 void EffectBlure_AddVertex(EffectBlure* this, Vec3f* p1, Vec3f* p2);
 void EffectBlure_AddSpace(EffectBlure* this);
@@ -1250,6 +1269,19 @@ void Room_FinishRoomChange(PlayState* play, RoomContext* roomCtx);
 void Sample_Destroy(GameState* thisx);
 void Sample_Init(GameState* thisx);
 void Inventory_ChangeEquipment(s16 equipment, u16 value);
+s32 Inventory_EquipmentStacksEnabled(void);
+u16 Inventory_EquipmentStackMask(u8 item);
+u16 Inventory_GetEquipmentCount(const SaveContext* save, u8 item);
+void Inventory_SetEquipmentCount(SaveContext* save, u8 item, u16 count);
+void Inventory_EditEquipmentCount(PlayState* play, u8 item, u16 count);
+void Inventory_ToggleEquipmentOwned(PlayState* play, s16 equipment, u8 index);
+void Inventory_InitEquipmentCounts(SaveContext* save);
+s32 Inventory_TryAddEquipmentCopy(SaveContext* save, u8 item);
+s32 Inventory_CanAddEquipmentCopy(u8 item);
+s32 Inventory_CanBuyEquipmentCopy(u8 item);
+s32 Inventory_CommitEquipmentPurchase(PlayState* play, EquipmentShopShelf shelf, u8 item, u16 price);
+s32 Inventory_EquipmentPurchaseInProgress(void);
+void Interface_AnimateCommittedShopDebit(PlayState* play, u16 price);
 u8 Inventory_DeleteEquipment(PlayState* play, s16 equipment);
 void Inventory_ChangeUpgrade(s16 upgrade, s16 value);
 void Object_InitBank(PlayState* play, ObjectContext* objectCtx);
@@ -1378,8 +1410,9 @@ void SkinMatrix_SetTranslateRotateZYX(MtxF* dest, s16 rotX, s16 rotY, s16 rotZ, 
                                       f32 translateZ);
 Mtx* SkinMatrix_MtxFToNewMtx(GraphicsContext* gfxCtx, MtxF* src);
 void SkinMatrix_SetRotateAxis(MtxF* mf, s16 angle, f32 axisX, f32 axisY, f32 axisZ);
-void Sram_OpenSave();
+s32 Sram_OpenSave(void);
 s32 Sram_InitSave(FileChooseContext* fileChoose);
+s32 Sram_StageLocalShuffle(FileChooseContext* fileChoose);
 void Sram_InitSram(GameState* gameState);
 void SsSram_ReadWrite(uintptr_t addr, void* dramAddr, size_t size, s32 direction);
 void func_800A9F30(PadMgr*, s32);
@@ -2446,6 +2479,7 @@ void Select_Destroy(GameState* thisx);
 void Opening_Init(GameState* thisx);
 void Opening_Destroy(GameState* thisx);
 void FileChoose_Init(GameState* thisx);
+const char* FileChoose_GetShuffleTooltip(GameState* state, float x, float y);
 void FileChoose_Destroy(GameState* thisx);
 
 void Heaps_Alloc(void);

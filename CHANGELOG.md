@@ -41,3 +41,4 @@ Changes since the original public beta, which shipped as v1.1. That release alre
 | Former upcoming v1.3 | v0.3.0 Beta |
 
 Published tags and artifact identities retain their historical names.
+

@@ -10,3 +10,4 @@ Open **Settings → Presets**. These four presets are embedded in the game.
 | Mo's Custom Settings | — | — | A reset and customization baseline. Applies a curated HUD, Navi colors, Press Start 2P overlay font, 2× internal resolution and selected interface settings. |
 
 The three gameplay presets enable Lose Rupees on Death, so review death consequences even if you are choosing a gentler presentation. Custom Settings carries its own reset warning. Back up your preferences before applying it if you want to keep a previous setup. Preset application protects controller mappings, shortcut assignments and window preferences where supported. Active Fraud Protection and a save's locked Shuffle configuration continue to enforce their policies. Review the values in the menu after applying a preset.
+

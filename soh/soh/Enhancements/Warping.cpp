@@ -4,6 +4,7 @@
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/ShipInit.hpp"
+#include "soh/Enhancements/MoDebugMode.h"
 #include "soh/SohGui/MenuTypes.h"
 #include "soh/SohGui/UIWidgets.hpp"
 #include "soh/util.h"
@@ -50,6 +51,9 @@ void SaveConfig() {
 }
 
 void Warp(WarpPoint& warpPoint) {
+    if (MoFraudProtectionEnabled()) {
+        return;
+    }
     if (gPlayState == NULL) {
         // If gPlayState is NULL, it means the user opted into BootToWarpPoint and the game is starting up.
         gSaveContext.gameMode = GAMEMODE_NORMAL;
@@ -189,6 +193,9 @@ void RegisterWarping() {
     }
 
     COND_HOOK(OnZTitleUpdate, CVAR_BOOTSEQUENCE_VALUE == BOOTSEQUENCE_DEBUGWARPSCREEN, [](void* gameState) {
+        if (MoFraudProtectionEnabled()) {
+            return;
+        }
         TitleContext* titleContext = (TitleContext*)gameState;
 
         gSaveContext.seqId = (u8)NA_BGM_DISABLED;
@@ -199,6 +206,9 @@ void RegisterWarping() {
     });
 
     COND_HOOK(OnZTitleUpdate, CVAR_BOOTSEQUENCE_VALUE == BOOTSEQUENCE_WARPPOINT, [](void* gameState) {
+        if (MoFraudProtectionEnabled()) {
+            return;
+        }
         for (auto& wp : warpPoints) {
             if (wp.second.bootToPoint) {
                 Warp(wp.second);

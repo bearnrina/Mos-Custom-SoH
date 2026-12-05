@@ -70,6 +70,11 @@ typedef enum {
     CM_START_RANDOMIZER_SETTINGS_MENU,
     CM_RANDOMIZER_SETTINGS_MENU_TO_QUEST,
     CM_NAME_ENTRY_TO_RANDOMIZER_SETTINGS_MENU,
+    // Appended: preserve every existing numeric state and range.
+    CM_ROTATE_TO_SHUFFLE_CONFIG,
+    CM_START_SHUFFLE_CONFIG,
+    CM_SHUFFLE_CONFIG,
+    CM_SHUFFLE_DRAIN,
 } ConfigMode;
 
 typedef enum {

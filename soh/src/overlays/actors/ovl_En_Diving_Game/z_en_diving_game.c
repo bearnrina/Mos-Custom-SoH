@@ -5,6 +5,7 @@
  */
 
 #include "z_en_diving_game.h"
+#include "soh/Enhancements/randomizer/ProgressionInsurance.h"
 #include "overlays/actors/ovl_En_Ex_Ruppy/z_en_ex_ruppy.h"
 #include "objects/object_zo/object_zo.h"
 #include "vt.h"
@@ -460,13 +461,22 @@ void func_809EE96C(EnDivingGame* this, PlayState* play) {
     }
 }
 
+static void EnDivingGame_OfferFirstReward(EnDivingGame* this, PlayState* play) {
+    if (Actor_OfferGetItem(&this->actor, play, GI_SCALE_SILVER, 90.0f, 10.0f) &&
+        ProgressionInsurance_ConfigEnabled(&gSaveContext.ship.newGameConfig)) {
+        Player* player = GET_PLAYER(play);
+        player->getItemEntry = ProgressionInsurance_FixedEntry(RC_ZD_DIVING_MINIGAME, GI_SCALE_SILVER);
+        player->getItemId = player->getItemEntry.getItemId;
+    }
+}
+
 void func_809EEA00(EnDivingGame* this, PlayState* play) {
     SkelAnime_Update(&this->skelAnime);
     if ((this->unk_292 == Message_GetState(&play->msgCtx) && Message_ShouldAdvance(play))) {
         Message_CloseTextbox(play);
         this->actor.parent = NULL;
         if (GameInteractor_Should(VB_GIVE_ITEM_FROM_DIVING_MINIGAME, true, &this->actor)) {
-            Actor_OfferGetItem(&this->actor, play, GI_SCALE_SILVER, 90.0f, 10.0f);
+            EnDivingGame_OfferFirstReward(this, play);
         }
         this->actionFunc = func_809EEA90;
     }
@@ -479,7 +489,7 @@ void func_809EEA90(EnDivingGame* this, PlayState* play) {
         this->actionFunc = func_809EEAF8;
     } else {
         if (GameInteractor_Should(VB_GIVE_ITEM_FROM_DIVING_MINIGAME, true, &this->actor)) {
-            Actor_OfferGetItem(&this->actor, play, GI_SCALE_SILVER, 90.0f, 10.0f);
+            EnDivingGame_OfferFirstReward(this, play);
         }
     }
 }

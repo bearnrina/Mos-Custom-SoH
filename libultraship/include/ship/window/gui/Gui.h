@@ -4,6 +4,7 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <functional>
 #include <memory>
 #include <string>
 #include <map>
@@ -69,6 +70,17 @@ class Gui {
      * Calling this multiple times in the same frame is safe — the save occurs only once.
      */
     void SaveConsoleVariablesNextFrame();
+
+    enum class MenuShortcutDevice { Keyboard, Controller };
+    static std::vector<int> DefaultMenuShortcut(MenuShortcutDevice device);
+    static std::vector<int> MenuShortcutInputs(MenuShortcutDevice device);
+    static const char* MenuShortcutInputName(MenuShortcutDevice device, int input);
+    std::vector<int> GetMenuShortcut(MenuShortcutDevice device) const;
+    void SetMenuShortcut(MenuShortcutDevice device, const std::vector<int>& inputs);
+    std::vector<int> GetInputCombination(MenuShortcutDevice device, const char* name) const;
+    void SetInputCombination(const char* name, const std::vector<int>& inputs);
+    bool IsInputCombinationHeld(MenuShortcutDevice device, const std::vector<int>& inputs) const;
+    bool IsInputCombinationBlocked(MenuShortcutDevice device) const;
 
     /**
      * @brief Returns true if the ImGui multi-viewport / docking feature is supported
@@ -138,6 +150,9 @@ class Gui {
      * @brief Returns true if the menu bar or the full-screen menu window is currently visible.
      */
     bool GetMenuOrMenubarVisible();
+    void SetWindowAccessPolicy(std::function<bool(const std::string&)> allowed);
+    void SetMenuAccessPolicy(std::function<bool()> blocked,
+                             std::function<bool(const std::shared_ptr<GuiWindow>&)> gameplayOverlay);
 
     /** @brief Returns true if the mouse cursor is currently over any ImGui item. */
     bool IsMouseOverAnyGuiItem();
@@ -235,6 +250,14 @@ class Gui {
 
   private:
     bool mNeedsConsoleVariableSave;
+    std::function<bool(const std::string&)> mWindowAccessAllowed;
+    std::function<bool()> mMenuAccessBlocked;
+    std::function<bool(const std::shared_ptr<GuiWindow>&)> mGameplayOverlay;
+    bool mMenuWasBlocked = false;
+    bool mMenuKeyboardHeld = false;
+    bool mMenuControllerHeld = false;
+    bool mMenuRecoveryHeld = false;
+    bool mMenuShortcutEdited = false;
     std::string mImGuiIniPath;
     std::string mImGuiLogPath;
     std::shared_ptr<GameOverlay> mGameOverlay;

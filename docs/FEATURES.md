@@ -50,3 +50,7 @@ Configure **Custom Shop Items** and **Bank Hylia** at File Select before accepti
 - **Settings → Presets** includes the four [permanent presets](PRESETS.md). Overlay font selection includes Fipps and the other installed fonts.
 - **Fraud Protection** starts Off. When enabled it hides Cheats and Dev Tools and clears remaining prohibited cheat effects. Debug Mode and retained cheats start Off on a new process; assigned chords can persist. Debug combinations remain configurable through the available developer controls.
 - **Seed Spoiler Protection** starts Off. When enabled it suppresses access to the SoH menu and ordinary recovery during active gameplay. Native pause and the title/File Select menu remain available.
+
+
+
+

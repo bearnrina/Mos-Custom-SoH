@@ -24,6 +24,7 @@ class SDLButtonToButtonMapping final : public SDLButtonToAnyMapping, public Cont
      * @param padButtons Reference to the button bitfield to update.
      */
     void UpdatePad(CONTROLLERBUTTONS_T& padButtons) override;
+    bool IsPressedOnGamepad(SDL_GameController* gamepad);
 
     /** @brief Returns the mapping type identifier. */
     int8_t GetMappingType() override;

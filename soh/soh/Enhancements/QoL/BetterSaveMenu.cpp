@@ -123,7 +123,13 @@ void HandleSaveMenu(bool* should, PlayState* play) {
                         Audio_PlaySfxGeneral(NA_SE_SY_PIECE_OF_HEART, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                                              &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
                         Play_SaveSceneFlags(play);
-                        Sram_OpenSave();
+                        if (!Sram_OpenSave()) {
+                            // The complete previous save/Randomizer state was restored.
+                            // Return to Continue; never enter reset state 7 on refusal.
+                            Message_StartTextbox(play, IsSceneDungeon(gSaveContext.savedSceneNum) ?
+                                TEXT_CONTINUE_DUNGEON_MSG : TEXT_CONTINUE_OVERWORLD_MSG, NULL);
+                            break;
+                        }
                         pauseCtx->promptChoice = 0;
                         pauseCtx->unk_1EC = 7;
                         break;
@@ -132,7 +138,13 @@ void HandleSaveMenu(bool* should, PlayState* play) {
                         Audio_PlaySfxGeneral(NA_SE_SY_PIECE_OF_HEART, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                                              &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
                         Play_SaveSceneFlags(play);
-                        Sram_OpenSave();
+                        if (!Sram_OpenSave()) {
+                            // The complete previous save/Randomizer state was restored.
+                            // Return to Continue; never enter reset state 7 on refusal.
+                            Message_StartTextbox(play, IsSceneDungeon(gSaveContext.savedSceneNum) ?
+                                TEXT_CONTINUE_DUNGEON_MSG : TEXT_CONTINUE_OVERWORLD_MSG, NULL);
+                            break;
+                        }
                         gSaveContext.ship.resetToSpawn = 1;
                         pauseCtx->promptChoice = 0;
                         pauseCtx->unk_1EC = 7;

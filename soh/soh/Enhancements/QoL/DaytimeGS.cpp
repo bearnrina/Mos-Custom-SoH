@@ -2,6 +2,8 @@
 
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
+#include "soh/Enhancements/SkulltulaShuffleRules.h"
+#include "soh/Enhancements/Cheats/MoCheatCompatibility.h"
 
 extern "C" {
 #include "functions.h"
@@ -23,7 +25,33 @@ struct DayTimeGoldSkulltulas {
 
 using DayTimeGoldSkulltulasList = std::vector<DayTimeGoldSkulltulas>;
 
+static bool SaveDisablesNighttimeSkulltulas() {
+    const auto& config = gSaveContext.ship.newGameConfig;
+    return IS_LOCAL_WORLD_SHUFFLE && config.policy == NEW_GAME_CONFIG_LOCKED &&
+           config.sectionVersion == NEW_GAME_CONFIG_VERSION_V5 &&
+           (config.skulltulaRulesVersion == NEW_GAME_SKULLTULA_RULES_V1 ||
+            config.skulltulaRulesVersion == NEW_GAME_SKULLTULA_RULES_V2);
+}
+
+bool MoNighttimeSkulltulasRestricted(void) {
+    return gPlayState != nullptr && gSaveContext.gameMode == GAMEMODE_NORMAL && SaveDisablesNighttimeSkulltulas();
+}
+
+bool MoNighttimeSkulltulasEnabled(void) {
+    return !MoNighttimeSkulltulasRestricted() && CVAR_DAYTIME_GS_VALUE;
+}
+
+void MoNormalizeNighttimeSkulltulas(bool loadingSave) {
+    if ((loadingSave ? SaveDisablesNighttimeSkulltulas() : MoNighttimeSkulltulasRestricted()) &&
+        CVAR_DAYTIME_GS_VALUE) {
+        CVarSetInteger(CVAR_DAYTIME_GS_NAME, 0);
+        CVarSave();
+    }
+}
+
 static void OnSpawnNighttimeGoldSkulltula() {
+    if (!MoNighttimeSkulltulasEnabled()) return;
+
     // Gold Skulltulas that are not part of the scene actor list during the day
     // Actor values copied from the night time scene actor list
     static const DayTimeGoldSkulltulasList dayTimeGoldSkulltulas = {
@@ -64,7 +92,7 @@ static void OnSpawnNighttimeGoldSkulltula() {
 }
 
 static void RegisterDaytimeGoldSkultullas() {
-    COND_HOOK(OnSceneSpawnActors, CVAR_DAYTIME_GS_VALUE, OnSpawnNighttimeGoldSkulltula);
+    COND_HOOK(OnSceneSpawnActors, true, OnSpawnNighttimeGoldSkulltula);
 }
 
 static RegisterShipInitFunc initFunc(RegisterDaytimeGoldSkultullas, { CVAR_DAYTIME_GS_NAME });

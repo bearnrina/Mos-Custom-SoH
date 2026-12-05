@@ -5,6 +5,7 @@
  */
 
 #include "z_en_bb.h"
+#include "soh/Enhancements/NewGameConfig.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "objects/object_Bb/object_Bb.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
@@ -315,6 +316,11 @@ void EnBb_Init(Actor* thisx, PlayState* play) {
     s32 pad;
     EnBb* this = (EnBb*)thisx;
 
+    if (NEW_GAME_IS_FIELD_POPULATION_ACTOR(thisx, play)) {
+        thisx->world.rot.z = thisx->shape.rot.z = 0;
+        this->blureIdx = -1;
+    }
+
     Actor_ProcessInitChain(thisx, sInitChain);
     SkelAnime_Init(play, &this->skelAnime, &object_Bb_Skel_001A30, &object_Bb_Anim_000444, this->jointTable,
                    this->morphTable, 16);
@@ -406,6 +412,10 @@ void EnBb_Destroy(Actor* thisx, PlayState* play) {
     s32 pad;
     EnBb* this = (EnBb*)thisx;
 
+    if (NEW_GAME_IS_FIELD_POPULATION_ACTOR(thisx, play)) {
+        if (thisx->params == ENBB_RED) EnBb_KillFlameTrail(this);
+        if (thisx->params == ENBB_WHITE && this->blureIdx >= 0) Effect_Delete(play, this->blureIdx);
+    }
     Collider_DestroyJntSph(play, &this->collider);
 }
 
@@ -495,7 +505,7 @@ void EnBb_Death(EnBb* this, PlayState* play) {
         if (!BodyBreak_SpawnParts(&this->actor, &this->bodyBreak, play, enpartType)) {
             return;
         }
-        Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0xD0);
+        Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0xD0, ITEM_DROP_SOURCE_ENEMY);
     } else {
         if (this->flamePrimAlpha) {
             if (this->flamePrimAlpha <= 20) {
@@ -847,6 +857,9 @@ void EnBb_Red(EnBb* this, PlayState* play) {
                 this->timer = 120;
                 this->actor.world.pos = this->actor.home.pos;
                 this->actor.shape.rot = this->actor.world.rot = this->actor.home.rot;
+                if (NEW_GAME_IS_FIELD_POPULATION_ACTOR(&this->actor, play)) {
+                    this->actor.shape.rot.z = this->actor.world.rot.z = 0;
+                }
                 EnBb_KillFlameTrail(this);
             }
             break;
@@ -864,6 +877,14 @@ void EnBb_FaceWaypoint(EnBb* this) {
 }
 
 void EnBb_SetWaypoint(EnBb* this, PlayState* play) {
+    if (NEW_GAME_IS_FIELD_POPULATION_ACTOR(&this->actor, play)) {
+        static const Vec3s offsets[] = {{-54, 44, -54}, {54, 57, -54}, {54, 44, 54}, {-54, 57, 54}};
+        this->waypoint = (this->waypoint + 1) % ARRAY_COUNT(offsets);
+        this->waypointPos.x = this->actor.home.pos.x + offsets[this->waypoint].x;
+        this->waypointPos.y = this->actor.home.pos.y + offsets[this->waypoint].y;
+        this->waypointPos.z = this->actor.home.pos.z + offsets[this->waypoint].z;
+        return;
+    }
     Path* path = &play->setupPathList[this->path];
     Vec3s* point;
 
@@ -1162,6 +1183,11 @@ void EnBb_CollisionCheck(EnBb* this, PlayState* play) {
                 this->actor.freezeTimer = this->collider.elements[0].info.acHitInfo->toucher.damage;
             case 5:
                 this->fireIceTimer = 0x30;
+                if (NEW_GAME_IS_FIELD_POPULATION_ACTOR(&this->actor, play)) {
+                    // A fatal fire hit can pause updates while the flame still
+                    // draws. Give that draw a valid filter from the first frame.
+                    Actor_SetColorFilter(&this->actor, 0x4000, 0xFF, 0, 0xC);
+                }
                 //! @bug
                 //! Setting fireIceTimer here without calling Actor_SetColorFilter causes a crash if the bubble is
                 //! killed in a single hit by an attack with damage effect 5 or 7 while actor updating is halted. Using

@@ -9,6 +9,28 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum OS X deployment ve
 option(SOH_REUSE_LOCAL_DEPENDENCIES "Use installed dependencies without automatic updates" OFF)
 option(SOH_SKIP_GIT_METADATA "Reuse cached version metadata without invoking Git" OFF)
 project(Ship VERSION 9.2.3 LANGUAGES C CXX)
+option(SOH_RELEASE_PATH_MAP "Map private source and build paths in MSVC Release binaries" OFF)
+if(SOH_RELEASE_PATH_MAP)
+    if(NOT CMAKE_C_COMPILER_ID STREQUAL "MSVC" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+        message(FATAL_ERROR "SOH_RELEASE_PATH_MAP requires MSVC cl.exe for C and C++")
+    endif()
+    set(release_msvc "$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>")
+    add_compile_options("$<${release_msvc}:/experimental:deterministic>")
+    # Include native and CMake path spellings as separate compiler options.
+    foreach(root IN ITEMS "${CMAKE_BINARY_DIR}" "${CMAKE_SOURCE_DIR}")
+        cmake_path(NATIVE_PATH root NORMALIZE native_root)
+        if(root STREQUAL CMAKE_BINARY_DIR)
+            set(public_path "build")
+        else()
+            set(public_path "soh-source")
+        endif()
+        add_compile_options(
+            "$<${release_msvc}:/pathmap:${native_root}=${public_path}>"
+            "$<${release_msvc}:/pathmap:${root}=${public_path}>"
+        )
+    endforeach()
+endif()
+
 include(CMake/soh-cvars.cmake)
 include(CMake/lus-cvars.cmake)
 set(SPDLOG_LEVEL_TRACE 0)
@@ -353,14 +375,11 @@ list(FILTER SOH_O2R_ASSETS EXCLUDE REGEX "/soh/assets/custom/shaders/")
 file(GLOB_RECURSE SOH_O2R_SHADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/libultraship/src/fast/shaders/*)
 add_custom_command(
     OUTPUT ${CMAKE_BINARY_DIR}/soh/soh.o2r
-    # copy LUS default shaders into assets/custom
-    COMMAND ${CMAKE_COMMAND} -E rm -r -f ${CMAKE_CURRENT_SOURCE_DIR}/soh/assets/custom/shaders/
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/libultraship/src/fast/shaders/ ${CMAKE_CURRENT_SOURCE_DIR}/soh/assets/custom/shaders/
-
     COMMAND $<TARGET_FILE:soh-o2r-packer>
             ${CMAKE_CURRENT_SOURCE_DIR}/soh/assets/custom
             ${CMAKE_BINARY_DIR}/soh/soh.o2r
             ${CMAKE_PROJECT_VERSION}
+            ${CMAKE_CURRENT_SOURCE_DIR}/libultraship/src/fast/shaders
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_BINARY_DIR}/soh/soh.o2r ${CMAKE_CURRENT_SOURCE_DIR}/soh.o2r
     COMMENT "Generating soh.o2r..."
     DEPENDS soh-o2r-packer ${SOH_O2R_ASSETS} ${SOH_O2R_SHADERS}
@@ -383,10 +402,46 @@ endif()
 ################################################################################
 # Sub-projects
 ################################################################################
+if(SOH_RELEASE_PATH_MAP)
+    set(SOH_RELEASE_SDL2_STATIC "" CACHE FILEPATH "Path-remapped SDL2 Release static library")
+    set(SOH_RELEASE_SDL2_MAIN "" CACHE FILEPATH "Path-remapped SDL2 Release main library")
+    set(SOH_RELEASE_OPUS "" CACHE FILEPATH "Path-remapped Opus Release static library")
+    set(SOH_RELEASE_STAGE_ROOT "${CMAKE_BINARY_DIR}" CACHE PATH "Isolated release executable and symbols output root")
+    if(SOH_RELEASE_SDL2_STATIC OR SOH_RELEASE_SDL2_MAIN OR SOH_RELEASE_OPUS)
+        foreach(path IN ITEMS "${SOH_RELEASE_SDL2_STATIC}" "${SOH_RELEASE_SDL2_MAIN}" "${SOH_RELEASE_OPUS}")
+            if(NOT IS_ABSOLUTE "${path}" OR NOT EXISTS "${path}" OR IS_DIRECTORY "${path}")
+                message(FATAL_ERROR "Supply all three path-remapped SDL2, SDL2main and Opus Release libraries")
+            endif()
+        endforeach()
+        find_package(SDL2 CONFIG REQUIRED GLOBAL)
+        find_package(Opus CONFIG REQUIRED GLOBAL)
+        set_property(TARGET SDL2::SDL2-static PROPERTY IMPORTED_LOCATION_RELEASE "${SOH_RELEASE_SDL2_STATIC}")
+        set_property(TARGET SDL2::SDL2main PROPERTY IMPORTED_LOCATION_RELEASE "${SOH_RELEASE_SDL2_MAIN}")
+        set_property(TARGET Opus::opus PROPERTY IMPORTED_LOCATION_RELEASE "${SOH_RELEASE_OPUS}")
+    endif()
+endif()
 add_subdirectory(libultraship ${CMAKE_BINARY_DIR}/libultraship SYSTEM)
 quiet_target(libultraship "${WARNING_OVERRIDE}")
 target_compile_definitions(libultraship PUBLIC INCLUDE_MPQ_SUPPORT)
 add_subdirectory(soh)
+if(SOH_RELEASE_PATH_MAP)
+    target_link_options(soh PRIVATE "$<$<CONFIG:Release>:/PDBALTPATH:soh.pdb>")
+    if(SOH_RELEASE_SDL2_STATIC)
+        # Replacing static archive members invalidates incremental LTCG state.
+        target_link_options(soh PRIVATE "$<$<CONFIG:Release>:/LTCG>")
+    endif()
+    set_target_properties(soh PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${SOH_RELEASE_STAGE_ROOT}/runtime"
+        ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${SOH_RELEASE_STAGE_ROOT}/lib"
+        PDB_OUTPUT_DIRECTORY_RELEASE "${SOH_RELEASE_STAGE_ROOT}/symbols"
+    )
+    set_target_properties(libultraship PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/runtime"
+        LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/runtime"
+        ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/lib"
+        PDB_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/symbols"
+    )
+endif()
 
 set_property(TARGET soh PROPERTY APPIMAGE_DESKTOP_FILE_TERMINAL YES)
 set_property(TARGET soh PROPERTY APPIMAGE_DESKTOP_FILE "${CMAKE_SOURCE_DIR}/scripts/linux/appimage/soh.desktop")

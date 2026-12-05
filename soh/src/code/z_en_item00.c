@@ -1,3 +1,4 @@
+#include "soh/Enhancements/randomizer/BombchuBag.h"
 #include "global.h"
 #include "soh/Enhancements/randomizer/LocalWorldShuffle.h"
 #include "overlays/actors/ovl_En_Elf/z_en_elf.h"
@@ -492,7 +493,8 @@ void EnItem00_Init(Actor* thisx, PlayState* play) {
     this->actor.focus.pos = this->actor.world.pos;
     this->getItemId = GI_NONE;
 
-    if (!spawnParam8000 || worldCheck) {
+    if (!spawnParam8000 || worldCheck ||
+        (this->actor.params == ITEM00_BOMBCHU && !BombchuBag_CanAcquireAmmo(ITEM_BOMBCHUS_5))) {
         EnItem00_SetupAction(this, func_8001DFC8);
         this->unk_15A = -1;
         return;
@@ -508,7 +510,8 @@ void EnItem00_Init(Actor* thisx, PlayState* play) {
     if (LocalWorldShuffle_OfferPickup(&this->actor, play, this->ogParams)) {
         return;
     }
-    if (!GameInteractor_Should(VB_GIVE_ITEM_FROM_ITEM_00, true, this)) {
+    if ((this->actor.params == ITEM00_BOMBCHU && !BombchuBag_CanAcquireAmmo(ITEM_BOMBCHUS_5)) ||
+        !GameInteractor_Should(VB_GIVE_ITEM_FROM_ITEM_00, true, this)) {
         return;
     }
 
@@ -782,7 +785,8 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
         }
     }
 
-    if (GameInteractor_Should(VB_ITEM00_TIMER_TICK, this->unk_15A > 0, this)) {
+    if (!(this->actor.params == ITEM00_BOMBCHU && !BombchuBag_CanAcquireAmmo(ITEM_BOMBCHUS_5)) &&
+        GameInteractor_Should(VB_ITEM00_TIMER_TICK, this->unk_15A > 0, this)) {
         this->unk_15A--;
     }
 
@@ -859,7 +863,8 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
     if (LocalWorldShuffle_OfferPickup(&this->actor, play, this->ogParams)) {
         return;
     }
-    if (!GameInteractor_Should(VB_GIVE_ITEM_FROM_ITEM_00, true, this)) {
+    if ((this->actor.params == ITEM00_BOMBCHU && !BombchuBag_CanAcquireAmmo(ITEM_BOMBCHUS_5)) ||
+        !GameInteractor_Should(VB_GIVE_ITEM_FROM_ITEM_00, true, this)) {
         return;
     }
 
@@ -1508,7 +1513,7 @@ void EnItem00_DrawHeartPiece(EnItem00* this, PlayState* play) {
  * Returns the new drop type ID.
  */
 s16 EnItem00_ConvertBombDropToBombchu(s16 dropId) {
-    if (INV_CONTENT(ITEM_BOMBCHU) == ITEM_NONE) {
+    if (INV_CONTENT(ITEM_BOMBCHU) == ITEM_NONE && !(BombchuBag_IsEnabled() && BombchuBag_HasBag())) {
         return dropId;
     }
 
@@ -1534,10 +1539,84 @@ s16 EnItem00_ConvertBombDropToBombchu(s16 dropId) {
 }
 // #endregion
 
-// Only suppress dropped magic jars; placed collectibles and other magic sources remain unchanged.
-static s32 EnItem00_ShouldSuppressMagicDrop(s16 dropId) {
-    return (dropId == ITEM00_MAGIC_SMALL || dropId == ITEM00_MAGIC_LARGE) &&
-           CVarGetInteger(CVAR_ENHANCEMENT("NoMagicDrops"), 0);
+// Legacy presets and settings remain valid until a new mode is explicitly selected.
+s32 Item_GetRecoveryDropMode(const char* cvarName) {
+    s32 mode = CVarGetInteger(cvarName, -1);
+    if (mode >= ITEM_DROP_SOURCE_UNCLASSIFIED && mode <= ITEM_DROP_SOURCE_ALL) {
+        return mode;
+    }
+
+    const char* legacyCvar = strcmp(cvarName, CVAR_HEART_DROP_MODE) == 0
+                                 ? CVAR_ENHANCEMENT("NoHeartDrops")
+                                 : CVAR_ENHANCEMENT("NoMagicDrops");
+    return CVarGetInteger(legacyCvar, 0) ? ITEM_DROP_SOURCE_ALL : ITEM_DROP_SOURCE_UNCLASSIFIED;
+}
+
+static s32 Item_ShouldSuppressRecoveryDrop(s16 dropId, ItemDropSource source) {
+    if (source == ITEM_DROP_SOURCE_UNCLASSIFIED) {
+        return false;
+    }
+    if (dropId == ITEM00_HEART) {
+        return Item_GetRecoveryDropMode(CVAR_HEART_DROP_MODE) & source;
+    }
+    if (dropId == ITEM00_MAGIC_SMALL || dropId == ITEM00_MAGIC_LARGE) {
+        return Item_GetRecoveryDropMode(CVAR_MAGIC_DROP_MODE) & source;
+    }
+    return false;
+}
+
+static s32 Item_ShouldSuppressOrdinaryDrop(s16 dropId, ItemDropSource source) {
+    if ((source != ITEM_DROP_SOURCE_CONTAINER && source != ITEM_DROP_SOURCE_ENEMY) ||
+        IS_RANDO || IS_LOCAL_WORLD_SHUFFLE) {
+        return false;
+    }
+
+    const char* cvar;
+    switch (dropId) {
+        case ITEM00_RUPEE_GREEN:
+        case ITEM00_RUPEE_BLUE:
+        case ITEM00_RUPEE_RED:
+        case ITEM00_RUPEE_PURPLE:
+        case ITEM00_RUPEE_ORANGE:
+            cvar = CVAR_RUPEE_DROP_MODE;
+            break;
+        case ITEM00_ARROWS_SINGLE:
+        case ITEM00_ARROWS_SMALL:
+        case ITEM00_ARROWS_MEDIUM:
+        case ITEM00_ARROWS_LARGE:
+        case ITEM00_SEEDS:
+            cvar = CVAR_AMMO_DROP_MODE;
+            break;
+        case ITEM00_STICK:
+        case ITEM00_NUTS:
+        case ITEM00_BOMBS_A:
+        case ITEM00_BOMBS_B:
+        case ITEM00_BOMBS_SPECIAL:
+        case ITEM00_BOMBCHU:
+            cvar = CVAR_BUNDLE_DROP_MODE;
+            break;
+        default:
+            return false;
+    }
+
+    s32 mode = CVarGetInteger(cvar, 0);
+    return mode >= 0 && mode <= ITEM_DROP_SOURCE_ALL && (mode & source);
+}
+
+static EnItem00* Item_DropCollectibleImpl(PlayState* play, Vec3f* spawnPos, s16 params, ItemDropSource source);
+
+EnItem00* Item_DropCollectibleFromOrdinarySource(PlayState* play, Vec3f* spawnPos, s16 params, ItemDropSource source) {
+    if (Item_ShouldSuppressRecoveryDrop(params & 0xFF, source)) {
+        return NULL;
+    }
+    return Item_DropCollectibleImpl(play, spawnPos, params, source);
+}
+
+EnItem00* Item_DropCollectibleFromSource(PlayState* play, Vec3f* spawnPos, s16 params, ItemDropSource source) {
+    if (Item_ShouldSuppressRecoveryDrop(params & 0xFF, source)) {
+        return NULL;
+    }
+    return Item_DropCollectible(play, spawnPos, params);
 }
 
 /**
@@ -1545,10 +1624,6 @@ static s32 EnItem00_ShouldSuppressMagicDrop(s16 dropId) {
  * Returns a new drop type ID or -1 to cancel the drop.
  */
 s16 func_8001F404(s16 dropId) {
-    if (EnItem00_ShouldSuppressMagicDrop(dropId)) {
-        return -1;
-    }
-
     if (LINK_IS_ADULT) {
         if (dropId == ITEM00_SEEDS) {
             dropId = ITEM00_ARROWS_SMALL;
@@ -1590,6 +1665,10 @@ s16 func_8001F404(s16 dropId) {
 // External functions used by other actors to drop collectibles, which usually results in spawning an En_Item00 actor.
 
 EnItem00* Item_DropCollectible(PlayState* play, Vec3f* spawnPos, s16 params) {
+    return Item_DropCollectibleImpl(play, spawnPos, params, ITEM_DROP_SOURCE_UNCLASSIFIED);
+}
+
+static EnItem00* Item_DropCollectibleImpl(PlayState* play, Vec3f* spawnPos, s16 params, ItemDropSource source) {
     s32 pad[2];
     EnItem00* spawnedActor = NULL;
     s16 param4000 = params & 0x4000;
@@ -1597,14 +1676,6 @@ EnItem00* Item_DropCollectible(PlayState* play, Vec3f* spawnPos, s16 params) {
     s16 param3F00 = params & 0x3F00;
 
     params &= 0x3FFF;
-
-    if (EnItem00_ShouldSuppressMagicDrop(params & 0x00FF)) {
-        return NULL;
-    }
-
-    if ((params & 0x00FF) == ITEM00_HEART && CVarGetInteger(CVAR_ENHANCEMENT("NoHeartDrops"), 0)) {
-        return NULL;
-    }
 
     if (((params & 0x00FF) == ITEM00_FLEXIBLE) && !param4000) {
         // TODO: Prevent the cast to EnItem00 here since this is a different actor (En_Elf)
@@ -1617,7 +1688,8 @@ EnItem00* Item_DropCollectible(PlayState* play, Vec3f* spawnPos, s16 params) {
             params = func_8001F404(params & 0x00FF);
         }
 
-        if (params != -1) {
+        // Preserve fixed drops with an encoded collectible flag.
+        if (params != -1 && (param3F00 || !Item_ShouldSuppressOrdinaryDrop(params & 0xFF, source))) {
             spawnedActor = (EnItem00*)Actor_Spawn(&play->actorCtx, play, ACTOR_EN_ITEM00, spawnPos->x, spawnPos->y,
                                                   spawnPos->z, 0, 0, 0, params | param8000 | param3F00);
             if ((spawnedActor != NULL) && !param8000) {
@@ -1649,14 +1721,6 @@ EnItem00* Item_DropCollectible2(PlayState* play, Vec3f* spawnPos, s16 params) {
 
     params &= 0x3FFF;
 
-    if (EnItem00_ShouldSuppressMagicDrop(params & 0x00FF)) {
-        return NULL;
-    }
-
-    if ((params & 0x00FF) == ITEM00_HEART && CVarGetInteger(CVAR_ENHANCEMENT("NoHeartDrops"), 0)) {
-        return NULL;
-    }
-
     if (((params & 0x00FF) == ITEM00_FLEXIBLE) && !param4000) {
         // TODO: Prevent the cast to EnItem00 here since this is a different actor (En_Elf)
         spawnedActor = (EnItem00*)Actor_Spawn(&play->actorCtx, play, ACTOR_EN_ELF, spawnPos->x, spawnPos->y + 40.0f,
@@ -1681,7 +1745,8 @@ EnItem00* Item_DropCollectible2(PlayState* play, Vec3f* spawnPos, s16 params) {
     return spawnedActor;
 }
 
-void Item_DropCollectibleRandom(PlayState* play, Actor* fromActor, Vec3f* spawnPos, s16 params) {
+void Item_DropCollectibleRandom(PlayState* play, Actor* fromActor, Vec3f* spawnPos, s16 params,
+                                ItemDropSource source) {
     s32 pad;
     EnItem00* spawnedActor;
     s16 dropQuantity;
@@ -1737,22 +1802,20 @@ void Item_DropCollectibleRandom(PlayState* play, Actor* fromActor, Vec3f* spawnP
             EffectSsDeadSound_SpawnStationary(play, spawnPos, NA_SE_EV_BUTTERFRY_TO_FAIRY, true,
                                               DEADSOUND_REPEAT_MODE_OFF, 40);
             return;
-        } else if (gSaveContext.health <= 0x30 &&
-                   !CVarGetInteger(CVAR_ENHANCEMENT("NoHeartDrops"), 0)) { // 3 hearts or less
+        } else if (gSaveContext.health <= 0x30) { // 3 hearts or less
             params = 0xB * 0x10;
             dropTableIndex = 0x0;
             dropId = ITEM00_HEART;
-        } else if (gSaveContext.health <= 0x50 &&
-                   !CVarGetInteger(CVAR_ENHANCEMENT("NoHeartDrops"), 0)) { // 5 hearts or less
+        } else if (gSaveContext.health <= 0x50) { // 5 hearts or less
             params = 0xA * 0x10;
             dropTableIndex = 0x0;
             dropId = ITEM00_HEART;
-        } else if (!CVarGetInteger(CVAR_ENHANCEMENT("NoMagicDrops"), 0) && (gSaveContext.magicLevel != 0) &&
+        } else if ((gSaveContext.magicLevel != 0) &&
                    (gSaveContext.magic == 0)) { // Empty magic meter
             params = 0xA * 0x10;
             dropTableIndex = 0x0;
             dropId = ITEM00_MAGIC_LARGE;
-        } else if (!CVarGetInteger(CVAR_ENHANCEMENT("NoMagicDrops"), 0) && (gSaveContext.magicLevel != 0) &&
+        } else if ((gSaveContext.magicLevel != 0) &&
                    (gSaveContext.magic <= (gSaveContext.magicLevel >> 1))) {
             params = 0xA * 0x10;
             dropTableIndex = 0x0;
@@ -1780,16 +1843,12 @@ void Item_DropCollectibleRandom(PlayState* play, Actor* fromActor, Vec3f* spawnP
         }
     }
 
-    if (EnItem00_ShouldSuppressMagicDrop(dropId)) {
-        return;
-    }
-
-    if (dropId != 0xFF && (!CVarGetInteger(CVAR_ENHANCEMENT("NoHeartDrops"), 0) || dropId != ITEM00_HEART)) {
+    if (dropId != 0xFF && !Item_ShouldSuppressRecoveryDrop(dropId, source)) {
         dropQuantity = sDropQuantities[params + dropTableIndex];
         while (dropQuantity > 0) {
             if (!param8000) {
                 dropId = func_8001F404(dropId);
-                if (dropId != 0xFF) {
+                if (dropId != 0xFF && !Item_ShouldSuppressOrdinaryDrop(dropId, source)) {
                     spawnedActor = (EnItem00*)Actor_Spawn(&play->actorCtx, play, ACTOR_EN_ITEM00, spawnPos->x,
                                                           spawnPos->y, spawnPos->z, 0, 0, 0, dropId);
                     if ((spawnedActor != NULL) && (dropId != 0xFF)) {
@@ -1810,9 +1869,9 @@ void Item_DropCollectibleRandom(PlayState* play, Actor* fromActor, Vec3f* spawnP
                 }
             } else {
                 if (CVarGetInteger(CVAR_ENHANCEMENT("BushDropFix"), 0)) {
-                    Item_DropCollectible(play, spawnPos, dropId | 0x8000);
+                    Item_DropCollectibleFromOrdinarySource(play, spawnPos, dropId | 0x8000, source);
                 } else {
-                    Item_DropCollectible(play, spawnPos, params | 0x8000);
+                    Item_DropCollectibleFromOrdinarySource(play, spawnPos, params | 0x8000, source);
                 }
             }
             dropQuantity--;

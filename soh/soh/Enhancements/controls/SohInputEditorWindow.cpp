@@ -1,3 +1,4 @@
+#include "soh/Enhancements/MoDebugMode.h"
 #include <ship/controller/controldeck/ControlDeck.h>
 #include <ship/utils/StringHelper.h>
 #include <fast/Fast3dWindow.h>
@@ -1657,7 +1658,7 @@ void SohInputEditorWindow::DrawLinkTab() {
 }
 
 void SohInputEditorWindow::DrawIvanTab() {
-    if (CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0)) {
+    if (MoDebugModeEnabled()) {
         DrawDebugPortTab(1, "Ivan (P2)");
         return;
     }
@@ -1860,7 +1861,7 @@ void SohInputEditorWindow::DrawElement() {
     ImGui::BeginTabBar("##ControllerConfigPortTabs");
     DrawLinkTab();
     DrawIvanTab();
-    if (CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0)) {
+    if (MoDebugModeEnabled()) {
         DrawDebugPortTab(2);
         DrawDebugPortTab(3);
     }

@@ -1,11 +1,16 @@
+#include "soh/Enhancements/MoDebugMode.h"
 /*
  * File: z_player.c
  * Overlay: ovl_player_actor
  * Description: Link
  */
 
+#include "soh/Enhancements/NewGameConfig.h"
+#include "soh/Enhancements/randomizer/ProgressionInsurance.h"
+#include "soh/Enhancements/randomizer/LocalWorldShuffle.h"
 #include <libultraship/libultra.h>
 #include "global.h"
+#include "soh/Enhancements/Cheats/MoCheatCompatibility.h"
 #include "MoHealingItemEffects.h"
 #include "soh/Enhancements/randomizer/BombchuBag.h"
 #include "soh/Enhancements/randomizer/TycoonWallet.h"
@@ -22,6 +27,7 @@
 #include "overlays/actors/ovl_En_Door/z_en_door.h"
 #include "overlays/actors/ovl_En_Elf/z_en_elf.h"
 #include "overlays/actors/ovl_En_Fish/z_en_fish.h"
+#include "overlays/actors/ovl_En_Ossan/z_en_ossan.h"
 #include "overlays/actors/ovl_En_Horse/z_en_horse.h"
 #include "overlays/effects/ovl_Effect_Ss_Fhg_Flash/z_eff_ss_fhg_flash.h"
 #include "overlays/misc/ovl_kaleido_scope/z_kaleido_scope.h"
@@ -543,6 +549,8 @@ static s32 sDekuStickImpactCount = 0;
 static s32 sDekuStickImpactCountedThisSwing = false;
 
 static u32 sNoclipEnabled = false;
+static Vec3f sNoclipSafePos;
+static s8 sNoclipRoom;
 static f32 sControlStickMagnitude = 0.0f;
 static s16 sControlStickAngle = 0;
 static s16 sControlStickWorldYaw = 0;
@@ -2296,7 +2304,7 @@ void Player_InitExplosiveIA(PlayState* play, Player* this) {
     explosiveType = Player_GetExplosiveHeld(this);
     explosiveInfo = &sExplosiveInfos[explosiveType];
     if (explosiveInfo->itemId == ITEM_BOMBCHU && !IS_RANDO &&
-        CVarGetInteger(CVAR_ENHANCEMENT("RequireBombchuBag"), 0) &&
+        NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("RequireBombchuBag")) &&
         play->bombchuBowlingStatus == 0 &&
         !BombchuBag_HasBag()) {
         Player_PutAwayHeldItem(play, this);
@@ -2309,7 +2317,7 @@ void Player_InitExplosiveIA(PlayState* play, Player* this) {
                            this->actor.world.pos.y, this->actor.world.pos.z, 0, this->actor.shape.rot.y, 0, 0);
     if (spawnedActor != NULL) {
         if ((explosiveType != 0) && (play->bombchuBowlingStatus != 0)) {
-            if (!CVarGetInteger(CVAR_CHEAT("InfiniteAmmo"), 0)) {
+            if (MoFraudProtectionEnabled() || !CVarGetInteger(CVAR_CHEAT("InfiniteAmmo"), 0)) {
                 play->bombchuBowlingStatus--;
             }
             if (play->bombchuBowlingStatus == 0) {
@@ -3147,11 +3155,11 @@ s32 func_808350A4(PlayState* play, Player* this) {
             func_80834380(play, this, &item, &arrowType);
 
             if (gSaveContext.minigameState == 1) {
-                if (!CVarGetInteger(CVAR_CHEAT("InfiniteAmmo"), 0)) {
+                if (MoFraudProtectionEnabled() || !CVarGetInteger(CVAR_CHEAT("InfiniteAmmo"), 0)) {
                     play->interfaceCtx.hbaAmmo--;
                 }
             } else if (play->shootingGalleryStatus != 0) {
-                if (!CVarGetInteger(CVAR_CHEAT("InfiniteAmmo"), 0)) {
+                if (MoFraudProtectionEnabled() || !CVarGetInteger(CVAR_CHEAT("InfiniteAmmo"), 0)) {
                     play->shootingGalleryStatus--;
                 }
             } else {
@@ -3574,7 +3582,7 @@ void Player_UseItem(PlayState* play, Player* this, s32 item) {
 
     // The bowling alley lends its own Bombchus; normal ammo is never removed by this option.
     if (item == ITEM_BOMBCHU && !IS_RANDO &&
-        CVarGetInteger(CVAR_ENHANCEMENT("RequireBombchuBag"), 0) &&
+        NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("RequireBombchuBag")) &&
         play->bombchuBowlingStatus == 0 &&
         !BombchuBag_HasBag()) {
         Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
@@ -5108,7 +5116,7 @@ s32 func_808382DC(Player* this, PlayState* play) {
                      SurfaceType_IsWallDamage(&play->colCtx, this->actor.floorPoly, this->actor.floorBgId) &&
                      (this->floorTypeTimer >= D_808544F4[sp48])) ||
                     ((sp48 >= 0) &&
-                     ((this->currentTunic != PLAYER_TUNIC_GORON && CVarGetInteger(CVAR_CHEAT("SuperTunic"), 0) == 0) ||
+                     ((this->currentTunic != PLAYER_TUNIC_GORON && !MoSuperTunicEnabled()) ||
                       (this->floorTypeTimer >= D_808544F4[sp48])))) {
                     this->floorTypeTimer = 0;
                     this->actor.colChkInfo.damage = 4;
@@ -7498,7 +7506,15 @@ static s32 D_80854598[] = {
 };
 
 void func_8083E4C4(PlayState* play, Player* this, GetItemEntry* giEntry) {
+    if (giEntry->equipmentSaleCommitted) {
+        return;
+    }
+    if (LocalWorldShuffle_CommitEquipment(play, *giEntry)) {
+        Sfx_PlaySfxCentered(NA_SE_SY_GET_ITEM);
+        return;
+    }
     s32 dropType = giEntry->field & 0x1F;
+    const u32 priorInsuranceCapabilities = ProgressionInsurance_BeginWorldGrant(*giEntry);
 
     if (!(giEntry->field & 0x80)) {
         Item_DropCollectible(play, &this->actor.world.pos, dropType | 0x8000);
@@ -7506,9 +7522,11 @@ void func_8083E4C4(PlayState* play, Player* this, GetItemEntry* giEntry) {
             (dropType != 1) && (dropType != 2) && (dropType != 0x14) && (dropType != 0x13)) {
             Item_Give(play, giEntry->itemId);
         }
-    } else {
+    } else if (!ProgressionInsurance_GrantReplacementRupee(*giEntry) &&
+               !ProgressionInsurance_SkipOwnedSwordGrant(*giEntry, priorInsuranceCapabilities)) {
         Item_Give(play, giEntry->itemId);
     }
+    ProgressionInsurance_FinishWorldGrant(play, *giEntry, priorInsuranceCapabilities);
     Sfx_PlaySfxCentered((this->getItemId < 0 || this->getItemEntry.getItemId < 0) ? NA_SE_SY_GET_BOXITEM
                                                                                   : NA_SE_SY_GET_ITEM);
 }
@@ -7535,7 +7553,25 @@ s32 Player_ActionHandler_2(Player* this, PlayState* play) {
             } else {
                 giEntry = this->getItemEntry;
             }
+            if (giEntry.modIndex == MOD_NONE && giEntry.itemId <= UINT8_MAX &&
+                !Inventory_CanAddEquipmentCopy((u8)giEntry.itemId)) {
+                this->getItemId = GI_NONE;
+                this->getItemEntry = (GetItemEntry)GET_ITEM_NONE;
+                iREG(67) = false;
+                return 0;
+            }
             if (giEntry.collectable) {
+                if (!iREG(67) && interactedActor->id == ACTOR_EN_OSSAN) {
+                    const s32 sale = EnOssan_TryCommitEquipmentSale(interactedActor, play, &giEntry);
+                    if (sale < 0) {
+                        this->getItemId = GI_NONE;
+                        this->getItemEntry = (GetItemEntry)GET_ITEM_NONE;
+                        return 0;
+                    }
+                    if (sale > 0) {
+                        this->getItemEntry = giEntry;
+                    }
+                }
                 if ((interactedActor != &this->actor) && !iREG(67)) {
                     interactedActor->parent = &this->actor;
                 }
@@ -7555,7 +7591,8 @@ s32 Player_ActionHandler_2(Player* this, PlayState* play) {
                 // getting bombchus need to show the cutscene) and whenever the player doesn't have the item yet. In
                 // rando, we're overruling this because we need to keep showing the cutscene because those items can be
                 // randomized and thus it's important to keep showing the cutscene.
-                uint8_t showItemCutscene = play->sceneNum == SCENE_BOMBCHU_BOWLING_ALLEY || IS_RANDO ||
+                uint8_t showItemCutscene = giEntry.equipmentSaleCommitted ||
+                                           play->sceneNum == SCENE_BOMBCHU_BOWLING_ALLEY || IS_RANDO ||
                                            giEntry.modIndex == MOD_RANDOMIZER ||
                                            Item_CheckObtainability(giEntry.itemId) == ITEM_NONE;
 
@@ -7614,7 +7651,24 @@ s32 Player_ActionHandler_2(Player* this, PlayState* play) {
                         giEntry = this->getItemEntry;
                     }
                     EnBox* chest = (EnBox*)interactedActor;
-                    if (giEntry.itemId != ITEM_NONE) {
+                    const s32 stackable = Inventory_EquipmentStacksEnabled() && giEntry.modIndex == MOD_NONE &&
+                                          giEntry.itemId <= UINT8_MAX &&
+                                          Inventory_EquipmentStackMask((u8)giEntry.itemId) != 0;
+                    if (stackable && !Inventory_CanAddEquipmentCopy((u8)giEntry.itemId)) {
+                        Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
+                        return 0;
+                    }
+                    if (stackable && !giEntry.equipmentCheck) {
+                        const u8 receiptFlag = (chest->dyna.actor.params & 0x1F) + 1;
+                        if (GameInteractor_Should(VB_CHEST_SET_TREASURE_FLAG, true, chest)) {
+                            giEntry.equipmentTreasureFlag = receiptFlag;
+                            giEntry.equipmentScene = play->sceneNum;
+                        }
+                        this->getItemEntry = giEntry;
+                        this->getItemEntry.getItemId = -ABS(giEntry.getItemId);
+                        chest->getItemEntry.equipmentTreasureFlag = receiptFlag;
+                    }
+                    if (!stackable && giEntry.itemId != ITEM_NONE && !giEntry.insuranceCheck) {
                         if (((Item_CheckObtainability(giEntry.itemId) == ITEM_NONE) && (giEntry.field & 0x40)) ||
                             ((Item_CheckObtainability(giEntry.itemId) != ITEM_NONE) && (giEntry.field & 0x20))) {
                             this->getItemId = -GI_RUPEE_BLUE;
@@ -9773,7 +9827,7 @@ static AnimSfxEntry D_808545F0[] = {
 };
 
 void Player_Action_80843CEC(Player* this, PlayState* play) {
-    if (this->currentTunic != PLAYER_TUNIC_GORON && CVarGetInteger(CVAR_CHEAT("SuperTunic"), 0) == 0) {
+    if (this->currentTunic != PLAYER_TUNIC_GORON && !MoSuperTunicEnabled()) {
         if ((play->roomCtx.curRoom.behaviorType2 == ROOM_BEHAVIOR_TYPE2_3) || (sFloorType == 9) ||
             ((func_80838144(sFloorType) >= 0) &&
              !SurfaceType_IsWallDamage(&play->colCtx, this->actor.floorPoly, this->actor.floorBgId))) {
@@ -11050,6 +11104,7 @@ static Vec3f D_80854778 = { 0.0f, 50.0f, 0.0f };
 void Player_Init(Actor* thisx, PlayState* play2) {
     Player* this = (Player*)thisx;
     PlayState* play = play2;
+    sNoclipEnabled = false;
     SceneTableEntry* scene = play->loadedScene;
     u32 titleFileSize;
     s32 startMode;
@@ -11478,6 +11533,13 @@ void Player_ProcessSceneCollision(PlayState* play, Player* this) {
         this->stateFlags3 |= PLAYER_STATE3_CHECK_FLOOR_WATER_COLLISION;
     }
 
+    // Keep native movement, floor contact and animation. Bypass horizontal obstacles while held.
+    if (sNoclipEnabled && this == GET_PLAYER(play)) {
+        flags &= ~1;
+        this->actor.bgCheckFlags &= ~BGCHECKFLAG_WALL;
+        this->actor.wallPoly = NULL;
+    }
+
     Math_Vec3f_Copy(&unusedWorldPos, &this->actor.world.pos);
     Actor_UpdateBgCheckInfo(play, &this->actor, vWallCheckHeight, vWallCheckRadius, ceilingCheckHeight, flags);
 
@@ -11881,7 +11943,7 @@ void Player_UpdateBodyBurn(PlayState* play, Player* this) {
     s32 sp58;
     s32 sp54;
 
-    if (this->currentTunic == PLAYER_TUNIC_GORON || CVarGetInteger(CVAR_CHEAT("SuperTunic"), 0) != 0) {
+    if (this->currentTunic == PLAYER_TUNIC_GORON || MoSuperTunicEnabled()) {
         sp54 = 20;
     } else {
         sp54 = (s32)(this->linearVelocity * 0.4f) + 1;
@@ -12419,7 +12481,8 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
         Collider_UpdateCylinder(&this->actor, &this->cylinder);
 
         if (!(this->stateFlags2 & PLAYER_STATE2_FROZEN)) {
-            if (!(this->stateFlags1 & (PLAYER_STATE1_DEAD | PLAYER_STATE1_HANGING_OFF_LEDGE |
+            if (!(sNoclipEnabled && this == GET_PLAYER(play)) &&
+                !(this->stateFlags1 & (PLAYER_STATE1_DEAD | PLAYER_STATE1_HANGING_OFF_LEDGE |
                                        PLAYER_STATE1_CLIMBING_LEDGE | PLAYER_STATE1_ON_HORSE))) {
                 CollisionCheck_SetOC(play, &play->colChkCtx, &this->cylinder.base);
             }
@@ -12459,7 +12522,8 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
 
 static Vec3f sDogSpawnOffset = { 0.0f, 0.0f, -30.0f };
 
-s32 Player_UpdateNoclip(Player* this, PlayState* play);
+static void Player_UpdateNoclip(Player* this, PlayState* play);
+static s32 Player_NoclipPositionIsClear(Player* this, PlayState* play);
 
 void Player_Update(Actor* thisx, PlayState* play) {
     static Vec3f sDogSpawnPos;
@@ -12468,57 +12532,68 @@ void Player_Update(Actor* thisx, PlayState* play) {
     s32 pad;
     Input input;
 
-    if (Player_UpdateNoclip(this, play)) {
-        if (gSaveContext.dogParams < 0) {
-            // Disable object dependency to prevent losing dog in scenes other than market
-            if (Object_GetIndex(&play->objectCtx, OBJECT_DOG) < 0 &&
-                !CVarGetInteger(CVAR_ENHANCEMENT("DogFollowsEverywhere"), 0)) {
-                gSaveContext.dogParams = 0;
-            } else {
-                Actor* dog;
-
-                gSaveContext.dogParams &= 0x7FFF;
-                Player_GetRelativePosition(this, &this->actor.world.pos, &sDogSpawnOffset, &sDogSpawnPos);
-                dogParams = gSaveContext.dogParams;
-
-                dog = Actor_Spawn(&play->actorCtx, play, ACTOR_EN_DOG, sDogSpawnPos.x, sDogSpawnPos.y, sDogSpawnPos.z,
-                                  0, this->actor.shape.rot.y, 0, dogParams | 0x8000);
-                if (dog != NULL) {
-                    // Room -1 allows actor to cross between rooms, similar to Navi
-                    dog->room = CVarGetInteger(CVAR_ENHANCEMENT("DogFollowsEverywhere"), 0) ? -1 : 0;
-                }
-            }
-        }
-
-        if ((this->interactRangeActor != NULL) && (this->interactRangeActor->update == NULL)) {
-            this->interactRangeActor = NULL;
-        }
-
-        if ((this->heldActor != NULL) && (this->heldActor->update == NULL)) {
-            Player_DetachHeldActor(play, this);
-        }
-
-        if (this->stateFlags1 & (PLAYER_STATE1_INPUT_DISABLED | PLAYER_STATE1_IN_CUTSCENE)) {
-            memset(&input, 0, sizeof(input));
+    Player_UpdateNoclip(this, play);
+    if (gSaveContext.dogParams < 0) {
+        // Disable object dependency to prevent losing dog in scenes other than market
+        if (Object_GetIndex(&play->objectCtx, OBJECT_DOG) < 0 &&
+            !CVarGetInteger(CVAR_ENHANCEMENT("DogFollowsEverywhere"), 0)) {
+            gSaveContext.dogParams = 0;
         } else {
-            input = play->state.input[0];
-            if (this->textboxBtnCooldownTimer != 0) {
-                input.cur.button &= ~(BTN_A | BTN_B | BTN_CUP);
-                input.press.button &= ~(BTN_A | BTN_B | BTN_CUP);
+            Actor* dog;
+
+            gSaveContext.dogParams &= 0x7FFF;
+            Player_GetRelativePosition(this, &this->actor.world.pos, &sDogSpawnOffset, &sDogSpawnPos);
+            dogParams = gSaveContext.dogParams;
+
+            dog = Actor_Spawn(&play->actorCtx, play, ACTOR_EN_DOG, sDogSpawnPos.x, sDogSpawnPos.y, sDogSpawnPos.z,
+                              0, this->actor.shape.rot.y, 0, dogParams | 0x8000);
+            if (dog != NULL) {
+                // Room -1 allows actor to cross between rooms, similar to Navi
+                dog->room = CVarGetInteger(CVAR_ENHANCEMENT("DogFollowsEverywhere"), 0) ? -1 : 0;
             }
         }
+    }
 
-        if (CVarGetFloat(CVAR_CHEAT("SpeedModifier.Value"), 1.0f) != 1.0f &&
-            CVarGetInteger(CVAR_CHEAT("SpeedModifier.SpeedToggle"), 0)) {
-            const s32 mod1Mask = CVarGetInteger(CVAR_CHEAT("SpeedModifier.Btn"), BTN_CUSTOM_MODIFIER1);
+    if ((this->interactRangeActor != NULL) && (this->interactRangeActor->update == NULL)) {
+        this->interactRangeActor = NULL;
+    }
 
-            if (mod1Mask != 0 && CHECK_BTN_ALL(sControlInput->cur.button, mod1Mask) &&
-                CHECK_BTN_ANY(sControlInput->press.button, mod1Mask)) {
-                gWalkSpeedToggle = !gWalkSpeedToggle;
-            }
+    if ((this->heldActor != NULL) && (this->heldActor->update == NULL)) {
+        Player_DetachHeldActor(play, this);
+    }
+
+    if (this->stateFlags1 & (PLAYER_STATE1_INPUT_DISABLED | PLAYER_STATE1_IN_CUTSCENE)) {
+        memset(&input, 0, sizeof(input));
+    } else {
+        input = play->state.input[0];
+        if (this->textboxBtnCooldownTimer != 0) {
+            input.cur.button &= ~(BTN_A | BTN_B | BTN_CUP);
+            input.press.button &= ~(BTN_A | BTN_B | BTN_CUP);
         }
+    }
 
-        Player_UpdateCommon(this, play, &input);
+    if (CVarGetFloat(CVAR_CHEAT("SpeedModifier.Value"), 1.0f) != 1.0f &&
+        CVarGetInteger(CVAR_CHEAT("SpeedModifier.SpeedToggle"), 0)) {
+        const s32 mod1Mask = CVarGetInteger(CVAR_CHEAT("SpeedModifier.Btn"), BTN_CUSTOM_MODIFIER1);
+
+        if (mod1Mask != 0 && CHECK_BTN_ALL(sControlInput->cur.button, mod1Mask) &&
+            CHECK_BTN_ANY(sControlInput->press.button, mod1Mask)) {
+            gWalkSpeedToggle = !gWalkSpeedToggle;
+        }
+    }
+
+    if (sNoclipEnabled) {
+        // The original input still drives debug bindings. Keep actions such as shielding
+        // from overriding stick movement when the same button is part of the held chord.
+        const u16 actionButtons = BTN_A | BTN_B | BTN_R | BTN_Z;
+        input.cur.button &= ~actionButtons;
+        input.press.button &= ~actionButtons;
+    }
+    Player_UpdateCommon(this, play, &input);
+
+    if (sNoclipEnabled && Player_NoclipPositionIsClear(this, play)) {
+        sNoclipSafePos = this->actor.world.pos;
+        sNoclipRoom = play->roomCtx.curRoom.num;
     }
 
     MREG(52) = this->actor.world.pos.x;
@@ -14345,7 +14420,10 @@ s32 func_8084DFF4(PlayState* play, Player* this) {
         Message_StartTextbox(play, giEntry.textId, &this->actor);
         // RANDOTODO: Macro this boolean check.
         if (!(giEntry.modIndex == MOD_RANDOMIZER && giEntry.itemId == RG_ICE_TRAP)) {
-            if (giEntry.modIndex == MOD_NONE) {
+            const u32 priorInsuranceCapabilities = ProgressionInsurance_BeginWorldGrant(giEntry);
+            if (giEntry.equipmentSaleCommitted || LocalWorldShuffle_CommitEquipment(play, giEntry)) {
+                // The tagged receipt owns the grant.
+            } else if (giEntry.modIndex == MOD_NONE) {
                 // RANDOTOD: Move this into Item_Give() or some other more central location
                 if (giEntry.getItemId == GI_SWORD_BGS) {
                     gSaveContext.bgsFlag = true;
@@ -14353,7 +14431,8 @@ s32 func_8084DFF4(PlayState* play, Player* this) {
                 }
 
                 // Prevent OOB Items from crashing game.
-                if (giEntry.itemId != ITEM_NONE)
+                if (giEntry.itemId != ITEM_NONE && !ProgressionInsurance_GrantReplacementRupee(giEntry) &&
+                    !ProgressionInsurance_SkipOwnedSwordGrant(giEntry, priorInsuranceCapabilities))
                     Item_Give(play, giEntry.itemId);
             } else if (!IS_RANDO && GoronKeyRingsShop_IsPickup(giEntry)) {
                 GoronKeyRingsShop_Give(giEntry.getItemId);
@@ -14380,6 +14459,7 @@ s32 func_8084DFF4(PlayState* play, Player* this) {
                 Randomizer_Item_Give(play, giEntry);
             }
             Player_SetPendingFlag(this, play);
+            ProgressionInsurance_FinishWorldGrant(play, giEntry, priorInsuranceCapabilities);
         }
 
         // Use this if we do have a getItemEntry
@@ -15228,92 +15308,47 @@ void Player_Action_8084FBF4(Player* this, PlayState* play) {
     Actor_PlaySfx_Flagged2(&this->actor, NA_SE_VO_LI_TAKEN_AWAY - SFX_FLAG + this->ageProperties->unk_92);
 }
 
-/**
- * Updates the "Noclip" debug feature, which allows the player to fly around anywhere
- * in the world and clip through any collision.
- *
- * Noclip can be toggled on and off with two different button combos:
- * Hold L + R + A and press B
- * or
- * Hold L and press D-pad right
- *
- * To control Noclip mode:
- * - Move horizontally with the 4 D-pad directions
- * - Move up with B
- * - Move down with A
- * - Hold R to move faster
- *
- * With Noclip enabled, another button combination can be pressed to set all "temp clear" flags
- * in the current room. To do so hold L and press D-pad left.
- *
- * @return true if Noclip is disabled, false if enabled
- */
-s32 Player_UpdateNoclip(Player* this, PlayState* play) {
-    sControlInput = &play->state.input[0];
-    s32 mask = CVarGetInteger("gDeveloperTools.NoClipBtn", BTN_L | BTN_DRIGHT);
+static s32 Player_NoclipPositionIsClear(Player* this, PlayState* play) {
+    Vec3f pos = this->actor.world.pos;
+    Vec3f resolved;
+    CollisionPoly* poly;
+    s32 bgId;
+    f32 ceiling;
+    const f32 height = this->ageProperties->ceilingCheckHeight;
 
-    if (CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0) &&
-        (CHECK_BTN_ALL(sControlInput->cur.button, mask) && CHECK_BTN_ANY(sControlInput->press.button, mask))) {
-
-        sNoclipEnabled ^= 1;
-
-        if (sNoclipEnabled) {
-            Camera_RequestMode(Play_GetCamera(play, CAM_ID_MAIN), CAM_MODE_Z_AIM);
-        }
-    }
-
-    if (sNoclipEnabled) {
-        f32 speed;
-
-        if (CHECK_BTN_ALL(sControlInput->cur.button, BTN_R)) {
-            speed = 100.0f;
-        } else {
-            speed = 20.0f;
-        }
-
-        func_8006375C(3, 2, "DEBUG MODE");
-
-        if (!CHECK_BTN_ALL(sControlInput->cur.button, BTN_L)) {
-            if (CHECK_BTN_ALL(sControlInput->cur.button, BTN_B)) {
-                this->actor.world.pos.y += speed;
-            } else if (CHECK_BTN_ALL(sControlInput->cur.button, BTN_A)) {
-                this->actor.world.pos.y -= speed;
-            }
-
-            if (CHECK_BTN_ANY(sControlInput->cur.button, BTN_DUP | BTN_DLEFT | BTN_DDOWN | BTN_DRIGHT)) {
-                s16 angle;
-                s16 temp;
-
-                angle = temp = Camera_GetInputDirYaw(GET_ACTIVE_CAM(play));
-
-                if (CHECK_BTN_ALL(sControlInput->cur.button, BTN_DDOWN)) {
-                    angle = temp + 0x8000;
-                } else if (CHECK_BTN_ALL(sControlInput->cur.button, BTN_DLEFT)) {
-                    angle = temp + (0x4000 * (CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) ? -1 : 1));
-                } else if (CHECK_BTN_ALL(sControlInput->cur.button, BTN_DRIGHT)) {
-                    angle = temp - (0x4000 * (CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) ? -1 : 1));
-                }
-
-                this->actor.world.pos.x += speed * Math_SinS(angle);
-                this->actor.world.pos.z += speed * Math_CosS(angle);
-            }
-        }
-
-        Player_ZeroSpeedXZ(this);
-
-        this->actor.gravity = 0.0f;
-        this->actor.velocity.x = this->actor.velocity.z = this->actor.velocity.y = 0.0f;
-
-        if (CHECK_BTN_ALL(sControlInput->cur.button, BTN_L) && CHECK_BTN_ALL(sControlInput->press.button, BTN_DLEFT)) {
-            Flags_SetTempClear(play, play->roomCtx.curRoom.num);
-        }
-
-        Math_Vec3f_Copy(&this->actor.home.pos, &this->actor.world.pos);
-
+    if (BgCheck_EntitySphVsWall3(&play->colCtx, &resolved, &pos, &pos, 18.0f, &poly, &bgId,
+                                 &this->actor, height * 0.5f) ||
+        BgCheck_EntityCheckCeiling(&play->colCtx, &ceiling, &pos, height, &poly, &bgId, &this->actor)) {
         return false;
     }
 
-    return true;
+    pos.y += 8.0f;
+    const f32 floor = BgCheck_EntityRaycastFloor8(&play->colCtx, &poly, &bgId, &this->actor, &pos);
+    return poly != NULL && floor <= this->actor.world.pos.y + 1.0f;
+}
+
+static void Player_UpdateNoclip(Player* this, PlayState* play) {
+    sControlInput = &play->state.input[0];
+    const s32 mask = CVarGetInteger("gDeveloperTools.NoClipBtn", BTN_L | BTN_DRIGHT);
+    const s32 held = MoDebugCombinationActive(MO_DEBUG_NO_CLIP, sControlInput->cur.button,
+                                              sControlInput->press.button, mask);
+    const s32 active = held && play->transitionTrigger == TRANS_TRIGGER_OFF && !Player_InCsMode(play) &&
+                       !(this->stateFlags1 & (PLAYER_STATE1_INPUT_DISABLED | PLAYER_STATE1_IN_CUTSCENE));
+    if (active && !sNoclipEnabled) {
+        sNoclipSafePos = this->actor.world.pos;
+        sNoclipRoom = play->roomCtx.curRoom.num;
+    } else if (!active && sNoclipEnabled) {
+        if (sNoclipRoom == play->roomCtx.curRoom.num && !Player_NoclipPositionIsClear(this, play)) {
+            this->actor.world.pos = sNoclipSafePos;
+        }
+        this->actor.prevPos = this->actor.world.pos;
+        this->actor.home.pos = this->actor.world.pos;
+    }
+    sNoclipEnabled = active;
+
+    if (active) {
+        func_8006375C(3, 2, "DEBUG MODE");
+    }
 }
 
 void func_8084FF7C(Player* this) {

@@ -1,4 +1,6 @@
 #include "GameInteractor_Hooks.h"
+#include "soh/Enhancements/MoDebugMode.h"
+#include "soh/Enhancements/Cheats/MoCheatCompatibility.h"
 
 // MARK: - Gameplay
 
@@ -11,6 +13,7 @@ void GameInteractor_ExecuteOnZTitleUpdate(void* gameState) {
 }
 
 void GameInteractor_ExecuteOnLoadGame(int32_t fileNum) {
+    MoNormalizeNighttimeSkulltulas(true);
     GameInteractor::Instance->ExecuteHooks<GameInteractor::OnLoadGame>(fileNum);
 }
 
@@ -19,6 +22,9 @@ void GameInteractor_ExecuteOnExitGame(int32_t fileNum) {
 }
 
 void GameInteractor_ExecuteOnGameStateMainStart() {
+    if (MoFraudProtectionEnabled() && MoResetRemainingCheats(true)) CVarSave();
+    MoNormalizeNighttimeSkulltulas(false);
+
     // Cleanup all hooks at the start of each frame
     GameInteractor::Instance->RemoveAllQueuedHooks();
 

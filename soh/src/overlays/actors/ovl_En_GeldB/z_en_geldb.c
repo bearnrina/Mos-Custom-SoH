@@ -6,6 +6,7 @@
 
 #include "z_en_geldb.h"
 #include "objects/object_geldb/object_geldb.h"
+#include "soh/Enhancements/NewGameConfig.h"
 #include "soh/Enhancements/randomizer/randomizer_entrance.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 
@@ -223,6 +224,9 @@ void EnGeldB_Init(Actor* thisx, PlayState* play) {
     EffectBlureInit1 blureInit;
     EnGeldB* this = (EnGeldB*)thisx;
 
+    if (NEW_GAME_IS_FIELD_POPULATION_ACTOR(thisx, play)) {
+        thisx->world.rot.z = thisx->shape.rot.z = 0;
+    }
     Actor_ProcessInitChain(thisx, sInitChain);
     thisx->colChkInfo.damageTable = &sDamageTable;
     ActorShape_Init(&thisx->shape, 0.0f, ActorShadow_DrawFeet, 0.0f);
@@ -357,7 +361,8 @@ void EnGeldB_SetupWait(EnGeldB* this) {
 
 void EnGeldB_Wait(EnGeldB* this, PlayState* play) {
     if (GameInteractor_Should(VB_GERUDO_FIGHTER_CONTINUE_WAITING,
-                              (this->invisible && !Flags_GetSwitch(play, this->actor.home.rot.z)) ||
+                              (this->invisible && !NEW_GAME_IS_FIELD_POPULATION_ACTOR(&this->actor, play) &&
+                               !Flags_GetSwitch(play, this->actor.home.rot.z)) ||
                                   this->actor.xzDistToPlayer > 300.0f,
                               this)) {
         this->actor.shape.rot.y = this->actor.world.rot.y = this->actor.yawTowardsPlayer;
@@ -919,6 +924,11 @@ void EnGeldB_SpinAttack(EnGeldB* this, PlayState* play) {
             this->swordCollider.base.atFlags &= ~AT_HIT;
             if (&player->actor == this->swordCollider.base.at) {
                 Actor_SetPlayerKnockbackLargeNoDamage(play, &this->actor, 6.0f, this->actor.yawTowardsPlayer, 6.0f);
+                if (NEW_GAME_IS_FIELD_POPULATION_ACTOR(&this->actor, play)) {
+                    this->spinAttackState = 1;
+                    this->meleeWeaponState = -1;
+                    return;
+                }
                 this->spinAttackState = 2;
                 Player_SetCsActionWithHaltedActors(play, &this->actor, 0x18);
                 Message_StartTextbox(play, 0x6003, &this->actor);

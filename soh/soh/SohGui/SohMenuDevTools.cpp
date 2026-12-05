@@ -1,13 +1,96 @@
+#include "soh/Enhancements/MoDebugMode.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/Context.h>
+#include <ship/controller/controldeck/ControlDeck.h>
+#include <ship/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.h>
+#include <ship/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.h>
 
 #include "SohMenu.h"
+
+#include <array>
 
 extern "C" {
 extern PlayState* gPlayState;
 }
 
 void WarpPointsWidget(WidgetInfo& info);
+
+namespace {
+using ShortcutDevice = Ship::Gui::MenuShortcutDevice;
+
+struct DebugCombination {
+    const char* label;
+    const char* keyboard;
+    const char* controller;
+};
+
+constexpr std::array<DebugCombination, MO_DEBUG_ACTION_COUNT> debugCombinations{{
+    { "Map Select", "gDeveloperTools.Combinations.MapSelect.Keyboard", "gDeveloperTools.Combinations.MapSelect.Controller" },
+    { "Debug Menu", "gDeveloperTools.Combinations.Pause.Keyboard", "gDeveloperTools.Combinations.Pause.Controller" },
+    { "No Clip", "gDeveloperTools.Combinations.NoClip.Keyboard", "gDeveloperTools.Combinations.NoClip.Controller" },
+    { "Moon Jump", "gDeveloperTools.Combinations.MoonJump.Keyboard", "gDeveloperTools.Combinations.MoonJump.Controller" },
+}};
+
+bool IsMappedDebugCombinationHeld(unsigned int held, unsigned int mask) {
+    if (mask == 0 || (held & mask) != mask) {
+        return false;
+    }
+
+    const auto deck = Ship::Context::GetRawInstance()->GetControlDeck();
+    const auto controller = deck->GetControllerByPort(0);
+    const auto gamepads = deck->GetConnectedPhysicalDeviceManager()->GetConnectedSDLGamepadsForPort(0);
+    unsigned int localButtons = 0;
+    std::unordered_map<SDL_JoystickID, unsigned int> gamepadButtons;
+    for (unsigned int remaining = mask; remaining != 0; remaining &= remaining - 1) {
+        const auto bit = static_cast<CONTROLLERBUTTONS_T>(remaining & (~remaining + 1));
+        const auto button = controller->GetButton(bit);
+        if (!button) {
+            continue;
+        }
+        for (const auto& [mappingId, mapping] : button->GetAllButtonMappings()) {
+            if (mapping->GetPhysicalDeviceType() != Ship::PhysicalDeviceType::SDLGamepad) {
+                mapping->UpdatePad(localButtons);
+                continue;
+            }
+            if (deck->GamepadGameInputBlocked()) {
+                continue;
+            }
+            auto* digital = dynamic_cast<Ship::SDLButtonToButtonMapping*>(mapping.get());
+            auto* axis = dynamic_cast<Ship::SDLAxisDirectionToButtonMapping*>(mapping.get());
+            for (const auto& [id, gamepad] : gamepads) {
+                if ((digital && digital->IsPressedOnGamepad(gamepad)) || (axis && axis->IsPressedOnGamepad(gamepad))) {
+                    gamepadButtons[id] |= bit;
+                }
+            }
+        }
+    }
+    return (localButtons & mask) == mask ||
+           std::any_of(gamepadButtons.begin(), gamepadButtons.end(),
+                       [mask](const auto& entry) { return (entry.second & mask) == mask; });
+}
+
+}
+
+extern "C" int MoDebugCombinationActive(MoDebugAction action, unsigned int held, unsigned int,
+                                         unsigned int defaultMask) {
+    const auto gui = Ship::Context::GetRawInstance()->GetWindow()->GetGui();
+    const auto& binding = debugCombinations[action];
+    const bool holdAction = action == MO_DEBUG_NO_CLIP || action == MO_DEBUG_MOON_JUMP;
+    const bool keyboardHeld = gui->IsInputCombinationHeld(ShortcutDevice::Keyboard,
+        gui->GetInputCombination(ShortcutDevice::Keyboard, binding.keyboard));
+    const bool nativeController = CVarGetString(binding.controller, nullptr) == nullptr;
+    const bool controllerHeld = nativeController ? IsMappedDebugCombinationHeld(held, defaultMask) :
+        gui->IsInputCombinationHeld(ShortcutDevice::Controller,
+            gui->GetInputCombination(ShortcutDevice::Controller, binding.controller));
+    static std::array<bool, MO_DEBUG_ACTION_COUNT> previous{};
+    const bool editingMenu = gui->GetMenuOrMenubarVisible() && gui->GetMenu() && gui->GetMenu()->IsVisible();
+    const bool keyboardAllowed = keyboardHeld && !editingMenu && !gui->IsInputCombinationBlocked(ShortcutDevice::Keyboard);
+    const bool controllerAllowed = controllerHeld && !editingMenu &&
+                                   !gui->IsInputCombinationBlocked(ShortcutDevice::Controller);
+    const bool wasHeld = previous[action];
+    previous[action] = keyboardHeld || controllerHeld;
+    return MoDebugModeEnabled() && (keyboardAllowed || controllerAllowed) && (holdAction || !wasHeld);
+}
 
 namespace SohGui {
 
@@ -40,29 +123,13 @@ void SohMenu::AddMenuDevTools() {
     AddSidebarEntry("Dev Tools", "General", 3);
     WidgetPath path = { "Dev Tools", "General", SECTION_COLUMN_1 };
 
-    AddWidget(path, "Popout Menu", WIDGET_CVAR_CHECKBOX)
-        .CVar("gSettings.Menu.Popout")
-        .Options(CheckboxOptions().Tooltip("Changes the menu display from overlay to windowed."));
-    AddWidget(path, "Debug Mode", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_DEVELOPER_TOOLS("DebugEnabled"))
-        .Options(
-            CheckboxOptions().Tooltip("Enables Debug Mode, allowing you to select maps with L + R + Z, noclip "
-                                      "with L + D-pad Right, and open the debug menu with L on the pause screen."));
-    AddWidget(path, "Map Select Button Combination:", WIDGET_CVAR_BTN_SELECTOR)
-        .CVar("gDeveloperTools.MapSelectBtn")
-        .Options(BtnSelectorOptions().DefaultValue(BTN_R | BTN_L | BTN_Z))
-        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0); });
-    AddWidget(path, "No Clip Button Combination:", WIDGET_CVAR_BTN_SELECTOR)
-        .CVar("gDeveloperTools.NoClipBtn")
-        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0); })
-        .Options(BtnSelectorOptions().DefaultValue(BTN_L | BTN_DRIGHT));
     AddWidget(path, "OoT Registry Editor", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_DEVELOPER_TOOLS("RegEditEnabled"))
-        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0); })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !MoDebugModeEnabled(); })
         .Options(CheckboxOptions().Tooltip("Enables the registry editor."));
     AddWidget(path, "Debug Save File Mode", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_DEVELOPER_TOOLS("DebugSaveFileMode"))
-        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0); })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !MoDebugModeEnabled(); })
         .Options(ComboboxOptions()
                      .Tooltip("Changes the behavior of debug file select creation (creating a save file on slot 1 "
                               "with debug mode on):\n"
@@ -73,7 +140,7 @@ void SohMenu::AddMenuDevTools() {
                      .DefaultIndex(1));
     AddWidget(path, "OoT Skulltula Debug", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_DEVELOPER_TOOLS("SkulltulaDebugEnabled"))
-        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0); })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !MoDebugModeEnabled(); })
         .Options(CheckboxOptions().Tooltip("Enables Skulltula Debug, when moving the cursor in the menu above various "
                                            "map icons (boss key, compass, map screen locations, etc.) will set the GS "
                                            "bits in that area.\nUSE WITH CAUTION AS IT DOES NOT UPDATE THE GS COUNT!"));
@@ -140,6 +207,31 @@ void SohMenu::AddMenuDevTools() {
                      .Tooltip("Translate the Debug Warp Screen based on the game language.")
                      .DefaultValue(true));
     AddWidget(path, "Warp Points", WIDGET_CUSTOM).CustomFunction(WarpPointsWidget).HideInSearch(true);
+
+    WidgetPath debugPath = { "Dev Tools", "General", SECTION_COLUMN_3 };
+    const auto hideForFraud = [](WidgetInfo& info) {
+        info.isHidden = CVarGetInteger(CVAR_ENHANCEMENT("FraudProtection"), 0) != 0;
+    };
+    AddWidget(debugPath, "Debug", WIDGET_SEPARATOR_TEXT).PreFunc(hideForFraud);
+    AddWidget(debugPath, "Debug Mode", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_DEVELOPER_TOOLS("DebugEnabled"))
+        .Options(CheckboxOptions().Tooltip("Enables the four shortcuts below. Hold No Clip or Moon Jump to move."))
+        .PreFunc(hideForFraud);
+
+    for (const auto& binding : debugCombinations) {
+        AddWidget(debugPath, binding.label, WIDGET_SEPARATOR_TEXT).PreFunc(hideForFraud);
+        const auto addCombination = [&](const char* label, ShortcutDevice device, const char* cvar) {
+            AddWidget(debugPath, std::string(label) + "##" + binding.label, WIDGET_CUSTOM)
+                .CustomFunction([device, cvar](WidgetInfo& info) {
+                    ImGui::BeginDisabled(!MoDebugModeEnabled());
+                    DrawInputCombination(info, device, cvar);
+                    ImGui::EndDisabled();
+                })
+                .PreFunc(hideForFraud);
+        };
+        addCombination("Keyboard Combination", ShortcutDevice::Keyboard, binding.keyboard);
+        addCombination("Controller Combination", ShortcutDevice::Controller, binding.controller);
+    }
 
     // Stats
     path.sidebarName = "Stats";

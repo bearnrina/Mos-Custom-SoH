@@ -1,3 +1,4 @@
+#include "soh/Enhancements/MoDebugMode.h"
 #include <string.h>
 #include "global.h"
 #include "vt.h"
@@ -107,7 +108,8 @@ void func_800C4344(GameState* gameState) {
         HREG(95) = CHECK_BTN_ALL(selectedInput->press.button, hReg82);
     }
 
-    if (CVarGetInteger(CVAR_DEVELOPER_TOOLS("RegEditEnabled"), 0) || gIsCtrlr2Valid) {
+    if (!MoFraudProtectionEnabled() &&
+        (CVarGetInteger(CVAR_DEVELOPER_TOOLS("RegEditEnabled"), 0) || gIsCtrlr2Valid)) {
         func_8006390C(&gameState->input[1]);
     }
 
@@ -176,7 +178,7 @@ void GameState_Draw(GameState* gameState, GraphicsContext* gfxCtx) {
     }
 
     sLastButtonPressed = gameState->input[0].press.button | gameState->input[0].cur.button;
-    if (R_DISABLE_INPUT_DISPLAY == 0 && CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0)) {
+    if (R_DISABLE_INPUT_DISPLAY == 0 && MoDebugModeEnabled()) {
         GameState_DrawInputDisplay(sLastButtonPressed, &newDList);
     }
 

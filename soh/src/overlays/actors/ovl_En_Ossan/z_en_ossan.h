@@ -37,6 +37,9 @@ typedef struct EnOssan {
     /* 0x01FC */ s16 stateFlag;
     /* 0x01FE */ s16 tempStateFlag;
     /* 0x0200 */ EnGirlA* shelfSlots[8];
+    u64 insuranceSlotLifetime;
+    u8 insuranceSaveSlot;
+    u8 equipmentSaleCommitted;
     // Shelves are indexed as such:
     /* 7 5  3 1 */
     /* 6 4  2 0 */
@@ -64,7 +67,8 @@ typedef struct EnOssan {
     /* 0x02CD */ u8 stickAnimState;
     /* 0x02D0 */ f32 shopItemSelectedTween;
     /* 0x02D4 */ f32 cameraFaceAngle; // stored in degrees
-} EnOssan; // size = 0x02D8
+    s16 spareKeyQuote;
+} EnOssan;
 
 typedef enum {
     /* 00 */ OSSAN_TYPE_KOKIRI,
@@ -120,5 +124,7 @@ typedef enum {
     OSSAN_HAPPY_STATE_ALL_MASKS_SOLD, // All masks have been sold
     OSSAN_HAPPY_STATE_NONE = 8        // No Action / Payment received!
 } EnOssanHappyMaskState;
+
+s32 EnOssan_TryCommitEquipmentSale(Actor* actor, PlayState* play, GetItemEntry* entry);
 
 #endif

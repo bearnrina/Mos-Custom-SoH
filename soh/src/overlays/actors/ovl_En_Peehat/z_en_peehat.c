@@ -288,9 +288,9 @@ void EnPeehat_HitWhenGrounded(EnPeehat* this, PlayState* play) {
         Vec3f itemDropPos = this->actor.world.pos;
 
         itemDropPos.y += 70.0f;
-        Item_DropCollectibleRandom(play, &this->actor, &itemDropPos, 0x40);
-        Item_DropCollectibleRandom(play, &this->actor, &itemDropPos, 0x40);
-        Item_DropCollectibleRandom(play, &this->actor, &itemDropPos, 0x40);
+        Item_DropCollectibleRandom(play, &this->actor, &itemDropPos, 0x40, ITEM_DROP_SOURCE_ENEMY);
+        Item_DropCollectibleRandom(play, &this->actor, &itemDropPos, 0x40, ITEM_DROP_SOURCE_ENEMY);
+        Item_DropCollectibleRandom(play, &this->actor, &itemDropPos, 0x40, ITEM_DROP_SOURCE_ENEMY);
         this->unk_2D4 = 240;
     } else {
         s32 i;
@@ -593,7 +593,7 @@ void EnPeehat_Larva_StateSeekPlayer(EnPeehat* this, PlayState* play) {
             if (!(this->actor.bgCheckFlags & BGCHECKFLAG_GROUND)) {
                 EffectSsDeadSound_SpawnStationary(play, &this->actor.projectedPos, NA_SE_EN_PIHAT_SM_DEAD, 1, 1, 40);
             }
-            Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0x20);
+            Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0x20, ITEM_DROP_SOURCE_ENEMY);
             Actor_Kill(&this->actor);
             GameInteractor_ExecuteOnEnemyDefeat(&this->actor);
         }
@@ -877,9 +877,9 @@ void EnPeehat_StateExplode(EnPeehat* this, PlayState* play) {
     }
     this->animTimer--;
     if (this->animTimer == 0) {
-        Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0x40);
-        Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0x40);
-        Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0x40);
+        Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0x40, ITEM_DROP_SOURCE_ENEMY);
+        Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0x40, ITEM_DROP_SOURCE_ENEMY);
+        Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0x40, ITEM_DROP_SOURCE_ENEMY);
         Actor_Kill(&this->actor);
         GameInteractor_ExecuteOnEnemyDefeat(&this->actor);
     }

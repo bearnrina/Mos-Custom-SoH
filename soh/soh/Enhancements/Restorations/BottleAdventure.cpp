@@ -1,8 +1,10 @@
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
+#include "soh/Notification/Notification.h"
 
 extern "C" {
 #include "variables.h"
+#include "functions.h"
 }
 
 // gSaveContext.inventory.items
@@ -43,6 +45,10 @@ void HandleBAInventoryEquipment() {
 }
 
 void HandleRBAInventoryEquipment(uint8_t itemToPutInBottle) {
+    if (Inventory_EquipmentStacksEnabled()) {
+        Notification::Emit({ .message = "Equipment byte write is unavailable with equipment stacks." });
+        return;
+    }
     auto itemOnCRight = gSaveContext.equips.buttonItems[3];
 
     if (itemOnCRight == ITEM_MASK_GORON) {
@@ -50,6 +56,7 @@ void HandleRBAInventoryEquipment(uint8_t itemToPutInBottle) {
     } else if (itemOnCRight == ITEM_MASK_ZORA) {
         gSaveContext.inventory.equipment = itemToPutInBottle | (gSaveContext.inventory.equipment & 0xFF00);
     }
+    Inventory_InitEquipmentCounts(&gSaveContext);
 }
 
 // gSaveContext.inventory.upgrades

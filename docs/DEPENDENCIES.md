@@ -20,4 +20,4 @@
 
 The tested vcpkg set includes bzip2 1.0.8, fmt 12.2.0, GLEW 2.3.1, GLFW 3.5.1, libogg 1.3.6, libvorbis 1.3.7, libzip 1.11.4, Opus 1.6.1, opusfile 0.12+20221121, SDL2 2.32.10, SDL2_net 2.2.0, spdlog 1.17.0, zlib 1.3.2 and nlohmann-json 3.12.0. Portable instructions are in [Building](BUILDING.md). The clean Release test reused installed ports and audited local source checkouts. Pins alone do not express the local overlays.
 
-The prepared imgui, StormLib and zlib overlays were verified against the tested checkouts. Their patch files are pending source publication.
+The staged cache changes are supplied as [imgui](dependency-patches/imgui.patch), [StormLib](dependency-patches/stormlib.patch) and [zlib](dependency-patches/zlib.patch) patches. Apply each patch in the matching dependency checkout after verifying its revision. The H41 working copies passed a read-only reverse applicability check against these patches.

@@ -1,3 +1,5 @@
+#include "soh/Enhancements/NewGameConfig.h"
+#include "soh/Enhancements/randomizer/ProgressionInsurance.h"
 #include "z_en_ossan.h"
 #include "vt.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
@@ -429,6 +431,95 @@ s16 ShopItemDisp_GerudoMask(s16 v) {
     return -1;
 }
 
+static s32 EnOssan_InsuranceShop(EnOssan* this, PlayState* play) {
+    const s16 entrance = gSaveContext.entranceIndex;
+    switch (this->actor.params) {
+        case OSSAN_TYPE_KOKIRI: return play->sceneNum == SCENE_KOKIRI_SHOP ? 0 : -1;
+        case OSSAN_TYPE_GORON: return play->sceneNum == SCENE_GORON_SHOP ? 1 : -1;
+        case OSSAN_TYPE_ZORA: return play->sceneNum == SCENE_ZORA_SHOP ? 2 : -1;
+        case OSSAN_TYPE_BAZAAR:
+            if (play->sceneNum != SCENE_BAZAAR) return -1;
+            if (entrance >= ENTR_BAZAAR_0 && entrance <= ENTR_BAZAAR_0_3) return 3;
+            if (entrance >= ENTR_BAZAAR_1 && entrance <= ENTR_BAZAAR_1_3) return 4;
+            return -1;
+        case OSSAN_TYPE_MARKET_POTION: return play->sceneNum == SCENE_POTION_SHOP_MARKET ? 5 : -1;
+        case OSSAN_TYPE_KAKARIKO_POTION: return play->sceneNum == SCENE_POTION_SHOP_KAKARIKO ? 6 : -1;
+        default: return -1;
+    }
+}
+
+static const u8 sInsuranceSlots[] = {6, 3, 5, 5, 5, 6, 6};
+
+static s16 EnOssan_InsuranceStock(EnOssan* this, PlayState* play, s32 slot, s16 nativeStock) {
+    const s32 shop = EnOssan_InsuranceShop(this, play);
+    if (shop < 0 || sInsuranceSlots[shop] != slot) return nativeStock;
+    const s32 offer = ProgressionInsurance_GetOffer(shop, NULL);
+    if (offer == -1) return nativeStock;
+    return offer == -2 ? SI_SOLD_OUT : INSURANCE_SHELF_PARAM_BASE + offer;
+}
+
+static EquipmentShopShelf EnOssan_EquipmentShelf(EnOssan* this, PlayState* play, s32 slot) {
+    if (!Inventory_EquipmentStacksEnabled()) return EQUIPMENT_SHELF_COUNT;
+    const s16 nativeStock = sShopkeeperStores[this->actor.params][slot].shopItemIndex;
+    const s16 entrance = gSaveContext.entranceIndex;
+    if (slot == 0 && play->sceneNum == SCENE_KOKIRI_SHOP && this->actor.params == OSSAN_TYPE_KOKIRI &&
+        nativeStock == SI_DEKU_SHIELD) {
+        return EQUIPMENT_SHELF_KOKIRI_DEKU;
+    }
+    if (slot == 0 && play->sceneNum == SCENE_BAZAAR && nativeStock == SI_HYLIAN_SHIELD &&
+        (this->actor.params == OSSAN_TYPE_BAZAAR || this->actor.params == OSSAN_TYPE_ADULT)) {
+        if (entrance >= ENTR_BAZAAR_0 && entrance <= ENTR_BAZAAR_0_3) return EQUIPMENT_SHELF_KAKARIKO_HYLIAN;
+        if (entrance >= ENTR_BAZAAR_1 && entrance <= ENTR_BAZAAR_1_3) return EQUIPMENT_SHELF_MARKET_HYLIAN;
+    }
+    if (slot == 4 && play->sceneNum == SCENE_GORON_SHOP && this->actor.params == OSSAN_TYPE_GORON &&
+        nativeStock == SI_GORON_TUNIC) {
+        return EQUIPMENT_SHELF_GORON_TUNIC;
+    }
+    if (slot == 0 && play->sceneNum == SCENE_ZORA_SHOP && this->actor.params == OSSAN_TYPE_ZORA &&
+        nativeStock == SI_ZORA_TUNIC) {
+        return EQUIPMENT_SHELF_ZORA_TUNIC;
+    }
+    return EQUIPMENT_SHELF_COUNT;
+}
+
+static s32 EnOssan_EquipmentShelfCooling(EnOssan* this, PlayState* play, s32 slot) {
+    const EquipmentShopShelf shelf = EnOssan_EquipmentShelf(this, play, slot);
+    return shelf != EQUIPMENT_SHELF_COUNT && gSaveContext.ship.equipmentShopRestock[shelf] != 0;
+}
+
+static void EnOssan_ReplaceShelfActor(EnOssan* this, PlayState* play, s32 slot, s16 stock) {
+    const ShopItem* row = &sShopkeeperStores[this->actor.params][slot];
+    EnGirlA* old = this->shelfSlots[slot];
+    if (!old || old->actor.update == NULL || old->actor.params == stock) return;
+    const Actor* shelves = &this->shelves->actor;
+    Actor* next = Actor_Spawn(&play->actorCtx, play, ACTOR_EN_GIRLA,
+                              shelves->world.pos.x + row->xOffset, shelves->world.pos.y + row->yOffset,
+                              shelves->world.pos.z + row->zOffset, shelves->shape.rot.x,
+                              shelves->shape.rot.y + sItemShelfRot[slot], shelves->shape.rot.z, stock);
+    if (next && next->update) {
+        Actor_Kill(&old->actor);
+        this->shelfSlots[slot] = (EnGirlA*)next;
+    }
+}
+
+static void EnOssan_RefreshInsuranceShelf(EnOssan* this, PlayState* play) {
+    const s32 shop = EnOssan_InsuranceShop(this, play);
+    if (shop < 0 || !ProgressionInsurance_ConfigEnabled(&gSaveContext.ship.newGameConfig)) return;
+    const s32 slot = sInsuranceSlots[shop];
+    const s16 nativeStock = sShopkeeperStores[this->actor.params][slot].shopItemIndex;
+    EnOssan_ReplaceShelfActor(this, play, slot, EnOssan_InsuranceStock(
+        this, play, slot, sShopItemReplaceFunc[nativeStock](nativeStock)));
+}
+
+static void EnOssan_RefreshEquipmentShelf(EnOssan* this, PlayState* play) {
+    const s32 slot = this->actor.params == OSSAN_TYPE_GORON ? 4 : 0;
+    const EquipmentShopShelf shelf = EnOssan_EquipmentShelf(this, play, slot);
+    if (shelf == EQUIPMENT_SHELF_COUNT) return;
+    const s16 nativeStock = sShopkeeperStores[this->actor.params][slot].shopItemIndex;
+    const s16 stock = gSaveContext.ship.equipmentShopRestock[shelf] ? SI_SOLD_OUT : nativeStock;
+    EnOssan_ReplaceShelfActor(this, play, slot, stock);
+}
+
 void EnOssan_SpawnItemsOnShelves(EnOssan* this, PlayState* play, ShopItem* shopItems) {
     EnTana* shelves;
     s16 itemParams;
@@ -442,20 +533,20 @@ void EnOssan_SpawnItemsOnShelves(EnOssan* this, PlayState* play, ShopItem* shopI
             // Replace only the Kokiri Shop's ten-nut bundle, leaving randomizer stock alone.
             if (!IS_RANDO && this->actor.params == OSSAN_TYPE_KOKIRI &&
                 shopItems->shopItemIndex == SI_DEKU_NUTS_10 &&
-                CVarGetInteger(CVAR_ENHANCEMENT("RocsFeatherInKokiriShop"), 0)) {
+                NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("RocsFeatherInKokiriShop"))) {
                 itemParams = Flags_GetRandomizerInf(RAND_INF_OBTAINED_ROCS_FEATHER) ? SI_SOLD_OUT : SI_ROCS_FEATHER;
             }
             // Replace the first ten-pack, even if that vanilla bundle was already sold.
             if (!IS_RANDO && this->actor.params == OSSAN_TYPE_BOMBCHUS &&
                 shopItems->shopItemIndex == SI_BOMBCHU_10_2 &&
-                CVarGetInteger(CVAR_ENHANCEMENT("RequireBombchuBag"), 0)) {
+                NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("RequireBombchuBag"))) {
                 itemParams = BombchuBag_HasBag()
                                  ? SI_SOLD_OUT : SI_BOMBCHU_BAG;
             }
             // Use only the Recovery Heart shelf slot (slot 7).
             if (!IS_RANDO && this->actor.params == OSSAN_TYPE_GORON && i == 7 &&
                 shopItems->shopItemIndex == SI_RECOVERY_HEART &&
-                CVarGetInteger(CVAR_ENHANCEMENT("KeyRingsInGoronShop"), 0) &&
+                NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("KeyRingsInGoronShop")) &&
                 (LINK_IS_ADULT || CHECK_QUEST_ITEM(QUEST_MEDALLION_LIGHT))) {
                 s16 stock = GoronKeyRingsShop_GetStock();
                 itemParams = stock >= 0 ? stock : SI_SOLD_OUT;
@@ -463,7 +554,7 @@ void EnOssan_SpawnItemsOnShelves(EnOssan* this, PlayState* play, ShopItem* shopI
             // Sell one permanent pole in place of the Zora Shop's bottled fish.
             if (!IS_RANDO && this->actor.params == OSSAN_TYPE_ZORA &&
                 shopItems->shopItemIndex == SI_FISH &&
-                CVarGetInteger(CVAR_ENHANCEMENT("FishingPoleInZoraShop"), 0)) {
+                NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("FishingPoleInZoraShop"))) {
                 itemParams = Flags_GetRandomizerInf(RAND_INF_FISHING_POLE_FOUND)
                                  ? SI_SOLD_OUT : SI_FISHING_POLE;
             }
@@ -472,13 +563,13 @@ void EnOssan_SpawnItemsOnShelves(EnOssan* this, PlayState* play, ShopItem* shopI
             if (!IS_RANDO && play->sceneNum == SCENE_BAZAAR &&
                 this->actor.params == OSSAN_TYPE_BAZAAR && gSaveContext.entranceIndex != ENTR_BAZAAR_0 &&
                 shopItems->shopItemIndex == SI_RECOVERY_HEART &&
-                CVarGetInteger(CVAR_ENHANCEMENT("TycoonWalletInMarketBazaar"), 0)) {
+                NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("TycoonWalletInMarketBazaar"))) {
                 itemParams = CUR_UPG_VALUE(UPG_WALLET) >= 3 ? SI_SOLD_OUT : SI_TYCOON_WALLET;
             }
             if (!IS_RANDO && LINK_IS_ADULT && play->sceneNum == SCENE_BAZAAR &&
                 this->actor.params == OSSAN_TYPE_BAZAAR && gSaveContext.entranceIndex == ENTR_BAZAAR_0 &&
                 shopItems->shopItemIndex == SI_RECOVERY_HEART &&
-                CVarGetInteger(CVAR_ENHANCEMENT("SkeletonKeyInKakarikoBazaar"), 0)) {
+                NewGameConfig_CustomShopItemsEnabled(CVAR_ENHANCEMENT("SkeletonKeyInKakarikoBazaar"))) {
                 itemParams = Flags_GetRandomizerInf(RAND_INF_OBTAINED_SHOP_SKELETON_KEY)
                                  ? SI_SOLD_OUT : SI_SKELETON_KEY;
             }
@@ -493,6 +584,10 @@ void EnOssan_SpawnItemsOnShelves(EnOssan* this, PlayState* play, ShopItem* shopI
                 }
             }
 
+            itemParams = EnOssan_InsuranceStock(this, play, i, itemParams);
+            if (itemParams == shopItems->shopItemIndex && EnOssan_EquipmentShelfCooling(this, play, i)) {
+                itemParams = SI_SOLD_OUT;
+            }
             if (itemParams < 0) {
                 this->shelfSlots[i] = NULL;
             } else {
@@ -502,7 +597,11 @@ void EnOssan_SpawnItemsOnShelves(EnOssan* this, PlayState* play, ShopItem* shopI
                     shelves->actor.world.pos.y + shopItems->yOffset, shelves->actor.world.pos.z + shopItems->zOffset,
                     shelves->actor.shape.rot.x, shelves->actor.shape.rot.y + sItemShelfRot[i],
                     shelves->actor.shape.rot.z, itemParams);
-                if (IS_RANDO && Randomizer_GetSettingValue(RSK_SHOPSANITY) != RO_SHOPSANITY_OFF) {
+                if (this->shelfSlots[i] && !this->shelfSlots[i]->actor.update) {
+                    this->shelfSlots[i] = NULL;
+                }
+                if (this->shelfSlots[i] && IS_RANDO &&
+                    Randomizer_GetSettingValue(RSK_SHOPSANITY) != RO_SHOPSANITY_OFF) {
                     this->shelfSlots[i]->randoSlotIndex = i + 1;
                 }
             }
@@ -781,6 +880,8 @@ void EnOssan_StartShopping(PlayState* play, EnOssan* this) {
         } else {
             Message_ContinueTextbox(play, 0x70A2);
         }
+    } else if (this->actor.params == OSSAN_TYPE_GORON && GoronSpareKeys_IsEnabled(play)) {
+        Message_ContinueTextbox(play, GoronSpareKeys_Count() > 0 ? TEXT_GORON_SPARE_MENU : TEXT_GORON_SPARE_MENU_DISABLED);
     } else {
         Message_ContinueTextbox(play, 0x83);
     }
@@ -806,6 +907,8 @@ void EnOssan_SetLookToShopkeeperFromShelf(PlayState* play, EnOssan* this) {
 }
 
 void EnOssan_State_Idle(EnOssan* this, PlayState* play, Player* player) {
+    EnOssan_RefreshInsuranceShelf(this, play);
+    EnOssan_RefreshEquipmentShelf(this, play);
     this->headTargetRot = this->actor.yawTowardsPlayer - this->actor.shape.rot.y;
 
     if (Actor_ProcessTalkRequest(&this->actor, play)) {
@@ -1021,6 +1124,15 @@ s32 EnOssan_FacingShopkeeperDialogResult(EnOssan* this, PlayState* play) {
         case 1:
             EnOssan_EndInteraction(play, this);
             return true;
+        case 2:
+            if (this->actor.params == OSSAN_TYPE_GORON && play->msgCtx.textId == TEXT_GORON_SPARE_MENU &&
+                GoronSpareKeys_IsEnabled(play) && (this->spareKeyQuote = GoronSpareKeys_Count()) > 0) {
+                this->stickLeftPrompt.isEnabled = false;
+                this->stickRightPrompt.isEnabled = false;
+                Message_ContinueTextbox(play, TEXT_GORON_SPARE_CONFIRM);
+                return true;
+            }
+            return false;
         default:
             return false;
     }
@@ -1030,6 +1142,31 @@ void EnOssan_State_FacingShopkeeper(EnOssan* this, PlayState* play, Player* play
     Input* input = &play->state.input[0];
     u8 nextIndex;
     bool dpad = CVarGetInteger(CVAR_SETTING("DpadInText"), 0);
+
+    if (this->actor.params == OSSAN_TYPE_GORON) {
+        const u16 textId = play->msgCtx.textId;
+        const u8 state = Message_GetState(&play->msgCtx);
+        if (textId == TEXT_GORON_SPARE_CONFIRM) {
+            if (GameInteractor_Should(VB_SHOULD_OSSAN_CANCEL, CHECK_BTN_ALL(input->press.button, BTN_B), input)) {
+                EnOssan_StartShopping(play, this);
+            } else if (state == TEXT_STATE_CHOICE && Message_ShouldAdvance(play)) {
+                s32 result = play->msgCtx.choiceIndex == 0 ? GoronSpareKeys_TrySell(play, this->spareKeyQuote) : 0;
+                this->spareKeyQuote = 0;
+                if (result != 0) {
+                    Message_ContinueTextbox(play, result > 0 ? TEXT_GORON_SPARE_SOLD : TEXT_GORON_SPARE_WALLET_FULL);
+                } else {
+                    EnOssan_StartShopping(play, this);
+                }
+            }
+            return;
+        }
+        if (textId == TEXT_GORON_SPARE_SOLD || textId == TEXT_GORON_SPARE_WALLET_FULL) {
+            if (state == TEXT_STATE_EVENT && Message_ShouldAdvance(play)) {
+                EnOssan_StartShopping(play, this);
+            }
+            return;
+        }
+    }
 
     if ((Message_GetState(&play->msgCtx) == TEXT_STATE_CHOICE) &&
         !EnOssan_TestEndInteraction(this, play, &play->state.input[0])) {
@@ -1210,7 +1347,12 @@ s32 EnOssan_HasPlayerSelectedItem(PlayState* play, EnOssan* this, Input* input) 
         return true;
     }
     if (Message_ShouldAdvance(play)) {
-        if (selectedItem->actor.params != SI_SOLD_OUT && selectedItem->isInvisible == 0) {
+        if (selectedItem->actor.params != SI_SOLD_OUT && selectedItem->isInvisible == 0 &&
+            (!INSURANCE_SHELF_IS_OFFER(selectedItem->actor.params) || selectedItem->isInitialized)) {
+            if (INSURANCE_SHELF_IS_OFFER(selectedItem->actor.params)) {
+                this->insuranceSaveSlot = gSaveContext.fileNum;
+                this->insuranceSlotLifetime = ProgressionInsurance_GetSlotLifetime();
+            }
             this->tempStateFlag = this->stateFlag;
             Message_ContinueTextbox(play, this->shelfSlots[this->cursorIndex]->itemBuyPromptTextId);
             this->stickLeftPrompt.isEnabled = false;
@@ -1440,6 +1582,50 @@ void EnOssan_State_DisplayOnlyBombDialog(EnOssan* this, PlayState* play, Player*
     }
 }
 
+void EnOssan_SetStateCantGetItem(PlayState* play, EnOssan* this, u16 textId);
+
+static u8 EnOssan_StackableStock(EnGirlA* item) {
+    if (!Inventory_EquipmentStacksEnabled()) return ITEM_NONE;
+    switch (item->actor.params) {
+        case SI_DEKU_SHIELD:
+            return ITEM_SHIELD_DEKU;
+        case SI_HYLIAN_SHIELD:
+            return ITEM_SHIELD_HYLIAN;
+        case SI_GORON_TUNIC:
+            return ITEM_TUNIC_GORON;
+        case SI_ZORA_TUNIC:
+            return ITEM_TUNIC_ZORA;
+        default:
+            return ITEM_NONE;
+    }
+}
+
+s32 EnOssan_TryCommitEquipmentSale(Actor* actor, PlayState* play, GetItemEntry* entry) {
+    EnOssan* shop = (EnOssan*)actor;
+    if (!Inventory_EquipmentStacksEnabled() || shop->stateFlag != OSSAN_STATE_GIVE_ITEM_FANFARE) return 0;
+    EnGirlA* stock = shop->shelfSlots[shop->cursorIndex];
+    if (!stock || !stock->actor.update) return -1;
+    const u8 item = EnOssan_StackableStock(stock);
+    if (item == ITEM_NONE) return 0;
+    if (entry->modIndex != MOD_NONE || entry->itemId != item) return -1;
+    if (!shop->equipmentSaleCommitted) {
+        const s32 result = stock->canBuyFunc(play, stock);
+        if ((result != CANBUY_RESULT_SUCCESS && result != CANBUY_RESULT_SUCCESS_FANFARE) ||
+            gSaveContext.rupeeAccumulator != 0 || EnOssan_EquipmentShelfCooling(shop, play, shop->cursorIndex)) {
+            EnOssan_SetStateCantGetItem(play, shop, result == CANBUY_RESULT_NEED_RUPEES ? 0x85 : 0x86);
+            return -1;
+        }
+        shop->equipmentSaleCommitted = true;
+        if (!Inventory_CommitEquipmentPurchase(play, EnOssan_EquipmentShelf(shop, play, shop->cursorIndex),
+                                               item, EnGirlA_GetFanfarePrice(stock))) {
+            shop->equipmentSaleCommitted = false;
+            return -1;
+        }
+    }
+    entry->equipmentSaleCommitted = true;
+    return 1;
+}
+
 static void EnOssan_OfferSelectedShopItem(EnOssan* this, PlayState* play) {
     EnGirlA* item = this->shelfSlots[this->cursorIndex];
     if (item->actor.params == SI_ROCS_FEATHER) {
@@ -1474,6 +1660,7 @@ void EnOssan_GiveItemWithFanfare(PlayState* play, EnOssan* this) {
     Player* player = GET_PLAYER(play);
 
     osSyncPrintf("\n" VT_FGCOL(YELLOW) "初めて手にいれた！！" VT_RST "\n\n");
+    this->equipmentSaleCommitted = false;
     EnOssan_OfferSelectedShopItem(this, play);
     play->msgCtx.msgMode = MSGMODE_TEXT_CLOSING;
     play->msgCtx.stateTimer = 4;
@@ -1499,6 +1686,25 @@ void EnOssan_SetStateQuickBuyDialog(PlayState* play, EnOssan* this, u16 textId) 
 void EnOssan_HandleCanBuyItem(PlayState* play, EnOssan* this) {
     EnGirlA* selectedItem = this->shelfSlots[this->cursorIndex];
 
+    if (INSURANCE_SHELF_IS_OFFER(selectedItem->actor.params)) {
+        const s32 shop = EnOssan_InsuranceShop(this, play);
+        const u8 step = selectedItem->actor.params - INSURANCE_SHELF_PARAM_BASE;
+        const s32 validShelf = selectedItem->isInitialized && selectedItem->actor.update != NULL &&
+                               shop >= 0 && sInsuranceSlots[shop] == this->cursorIndex;
+        if (validShelf &&
+            ProgressionInsurance_CommitSale(shop, step, selectedItem->basePrice, this->insuranceSaveSlot,
+                                            this->insuranceSlotLifetime)) {
+            Interface_AnimateCommittedShopDebit(play, selectedItem->basePrice);
+            EnOssan_SetStateQuickBuyDialog(play, this, 0x84);
+            this->drawCursor = 0;
+            selectedItem->setOutOfStockFunc(play, selectedItem);
+        } else {
+            Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
+            const s32 lacksFunds = validShelf && gSaveContext.rupees < selectedItem->basePrice;
+            EnOssan_SetStateCantGetItem(play, this, lacksFunds ? 0x85 : 0x86);
+        }
+        return;
+    }
     switch (selectedItem->canBuyFunc(play, selectedItem)) {
         case CANBUY_RESULT_SUCCESS_FANFARE:
             if (selectedItem->actor.params == SI_HYLIAN_SHIELD &&
@@ -1508,11 +1714,21 @@ void EnOssan_HandleCanBuyItem(PlayState* play, EnOssan* this) {
                 EnOssan_GiveItemWithFanfare(play, this);
                 this->drawCursor = 0;
                 this->shopItemSelectedTween = 0.0f;
-                selectedItem->setOutOfStockFunc(play, selectedItem);
+                if (EnOssan_StackableStock(selectedItem) == ITEM_NONE) {
+                    selectedItem->setOutOfStockFunc(play, selectedItem);
+                }
             }
             break;
         case CANBUY_RESULT_SUCCESS:
-            selectedItem->itemGiveFunc(play, selectedItem);
+            if (EnOssan_StackableStock(selectedItem) != ITEM_NONE) {
+                if (!Inventory_CommitEquipmentPurchase(play, EnOssan_EquipmentShelf(this, play, this->cursorIndex),
+                                                       EnOssan_StackableStock(selectedItem), selectedItem->basePrice)) {
+                    EnOssan_SetStateCantGetItem(play, this, 0x86);
+                    break;
+                }
+            } else {
+                selectedItem->itemGiveFunc(play, selectedItem);
+            }
             EnOssan_SetStateQuickBuyDialog(play, this, 0x84);
             this->drawCursor = 0;
             this->shopItemSelectedTween = 0.0f;
@@ -1796,15 +2012,25 @@ void EnOssan_State_QuickBuyDialog(EnOssan* this, PlayState* play, Player* player
         this->shopItemSelectedTween = 0.0f;
         EnOssan_ResetItemPosition(this);
         item = this->shelfSlots[this->cursorIndex];
-        item->updateStockedItemFunc(play, item);
         this->stateFlag = this->tempStateFlag;
-        Message_ContinueTextbox(play, this->shelfSlots[this->cursorIndex]->actor.textId);
+        if (EnOssan_EquipmentShelfCooling(this, play, this->cursorIndex)) {
+            EnOssan_RefreshEquipmentShelf(this, play);
+            Message_ContinueTextbox(play, 0xBD);
+        } else {
+            item->updateStockedItemFunc(play, item);
+            Message_ContinueTextbox(play, this->shelfSlots[this->cursorIndex]->actor.textId);
+        }
     }
 }
 
 void EnOssan_State_GiveItemWithFanfare(EnOssan* this, PlayState* play, Player* player) {
     // The player sets itself as the parent actor to signal that it has obtained the give item request
     if (Actor_HasParent(&this->actor, play)) {
+        if (this->equipmentSaleCommitted) {
+            EnGirlA* stock = this->shelfSlots[this->cursorIndex];
+            stock->setOutOfStockFunc(play, stock);
+            EnOssan_RefreshEquipmentShelf(this, play);
+        }
         this->actor.parent = NULL;
         this->stateFlag = OSSAN_STATE_ITEM_PURCHASED;
         return;
@@ -1835,7 +2061,9 @@ void EnOssan_State_ItemPurchased(EnOssan* this, PlayState* play, Player* player)
             }
         }
         item = this->shelfSlots[this->cursorIndex];
-        item->buyEventFunc(play, item);
+        if (!this->equipmentSaleCommitted) {
+            item->buyEventFunc(play, item);
+        }
         this->stateFlag = OSSAN_STATE_CONTINUE_SHOPPING_PROMPT;
         Message_ContinueTextbox(play, 0x6B);
     }
@@ -1849,7 +2077,11 @@ void EnOssan_State_ContinueShoppingPrompt(EnOssan* this, PlayState* play, Player
         if (Message_ShouldAdvance(play)) {
             EnOssan_ResetItemPosition(this);
             selectedItem = this->shelfSlots[this->cursorIndex];
-            selectedItem->updateStockedItemFunc(play, selectedItem);
+            if (EnOssan_EquipmentShelfCooling(this, play, this->cursorIndex)) {
+                EnOssan_RefreshEquipmentShelf(this, play);
+            } else {
+                selectedItem->updateStockedItemFunc(play, selectedItem);
+            }
             if (!EnOssan_TestEndInteraction(this, play, &play->state.input[0])) {
                 switch (play->msgCtx.choiceIndex) {
                     case 0:
@@ -1872,7 +2104,11 @@ void EnOssan_State_ContinueShoppingPrompt(EnOssan* this, PlayState* play, Player
     } else if (talkState == TEXT_STATE_EVENT && Message_ShouldAdvance(play)) {
         EnOssan_ResetItemPosition(this);
         selectedItem = this->shelfSlots[this->cursorIndex];
-        selectedItem->updateStockedItemFunc(play, selectedItem);
+        if (EnOssan_EquipmentShelfCooling(this, play, this->cursorIndex)) {
+            EnOssan_RefreshEquipmentShelf(this, play);
+        } else {
+            selectedItem->updateStockedItemFunc(play, selectedItem);
+        }
         player->actor.shape.rot.y += 0x8000;
         player->stateFlags2 |= PLAYER_STATE2_DISABLE_DRAW;
         Play_SetViewpoint(play, 2);
@@ -1934,7 +2170,9 @@ void EnOssan_State_GiveDiscountDialog(EnOssan* this, PlayState* play, Player* pl
         EnOssan_GiveItemWithFanfare(play, this);
         this->drawCursor = 0;
         this->shopItemSelectedTween = 0.0f;
-        selectedItem->setOutOfStockFunc(play, selectedItem);
+        if (EnOssan_StackableStock(selectedItem) == ITEM_NONE) {
+            selectedItem->setOutOfStockFunc(play, selectedItem);
+        }
     }
 }
 

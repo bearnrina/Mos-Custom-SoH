@@ -85,7 +85,9 @@ void KaleidoScope_DrawQuestStatus(PlayState* play, GraphicsContext* gfxCtx) {
 
     if (((pauseCtx->unk_1E4 == 0) || (pauseCtx->unk_1E4 == 5) || (pauseCtx->unk_1E4 == 8)) &&
         (pauseCtx->pageIndex == PAUSE_QUEST)) {
-        if (CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0)) {
+        // In song practice, the ocarina consumes these buttons as notes.
+        const bool practicingSong = pauseCtx->unk_1E4 == 5;
+        if (!practicingSong && CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0)) {
             if (CHECK_BTN_ALL(input->press.button, BTN_DLEFT)) {
                 pauseCtx->stickRelX = -35;
             } else if (CHECK_BTN_ALL(input->press.button, BTN_DRIGHT)) {
@@ -478,45 +480,15 @@ void KaleidoScope_DrawQuestStatus(PlayState* play, GraphicsContext* gfxCtx) {
         } else if (CVarGetInteger(CVAR_COSMETIC("DefaultColorScheme"), COLORSCHEME_N64) == COLORSCHEME_GAMECUBE) {
             aButtonColor = (Color_RGB8){ 80, 255, 150 };
         }
-        if (!GameInteractor_Should(VB_HAVE_OCARINA_NOTE_D4, true)) {
-            aButtonColor = (Color_RGB8){ 191, 191, 191 };
-        }
-
-        Color_RGB8 cButtonsColor = { 255, 255, 50 };
-        if (CVarGetInteger(CVAR_COSMETIC("HUD.CButtons.Changed"), 0)) {
-            cButtonsColor = CVarGetColor24(CVAR_COSMETIC("HUD.CButtons.Value"), cButtonsColor);
-        }
-        Color_RGB8 cUpButtonColor = cButtonsColor;
-        if (CVarGetInteger(CVAR_COSMETIC("HUD.CUpButton.Changed"), 0)) {
-            cUpButtonColor = CVarGetColor24(CVAR_COSMETIC("HUD.CUpButton.Value"), cUpButtonColor);
-        }
-        if (!GameInteractor_Should(VB_HAVE_OCARINA_NOTE_D5, true)) {
-            cUpButtonColor = (Color_RGB8){ 191, 191, 191 };
-        }
-
-        Color_RGB8 cDownButtonColor = cButtonsColor;
-        if (CVarGetInteger(CVAR_COSMETIC("HUD.CDownButton.Changed"), 0)) {
-            cDownButtonColor = CVarGetColor24(CVAR_COSMETIC("HUD.CDownButton.Value"), cDownButtonColor);
-        }
-        if (!GameInteractor_Should(VB_HAVE_OCARINA_NOTE_F4, true)) {
-            cDownButtonColor = (Color_RGB8){ 191, 191, 191 };
-        }
-
-        Color_RGB8 cLeftButtonColor = cButtonsColor;
-        if (CVarGetInteger(CVAR_COSMETIC("HUD.CLeftButton.Changed"), 0)) {
-            cLeftButtonColor = CVarGetColor24(CVAR_COSMETIC("HUD.CLeftButton.Value"), cLeftButtonColor);
-        }
-        if (!GameInteractor_Should(VB_HAVE_OCARINA_NOTE_B4, true)) {
-            cLeftButtonColor = (Color_RGB8){ 191, 191, 191 };
-        }
-
-        Color_RGB8 cRightButtonColor = cButtonsColor;
-        if (CVarGetInteger(CVAR_COSMETIC("HUD.CRightButton.Changed"), 0)) {
-            cRightButtonColor = CVarGetColor24(CVAR_COSMETIC("HUD.CRightButton.Value"), cRightButtonColor);
-        }
-        if (!GameInteractor_Should(VB_HAVE_OCARINA_NOTE_A4, true)) {
-            cRightButtonColor = (Color_RGB8){ 191, 191, 191 };
-        }
+        const Color_RGB8 yellow = { 255, 255, 50 };
+        const Color_RGB8 unavailable = { 191, 191, 191 };
+        const Color_RGB8 noteColors[] = {
+            [OCARINA_BTN_A] = GameInteractor_Should(VB_HAVE_OCARINA_NOTE_D4, true) ? aButtonColor : unavailable,
+            [OCARINA_BTN_C_DOWN] = GameInteractor_Should(VB_HAVE_OCARINA_NOTE_F4, true) ? yellow : unavailable,
+            [OCARINA_BTN_C_RIGHT] = GameInteractor_Should(VB_HAVE_OCARINA_NOTE_A4, true) ? yellow : unavailable,
+            [OCARINA_BTN_C_LEFT] = GameInteractor_Should(VB_HAVE_OCARINA_NOTE_B4, true) ? yellow : unavailable,
+            [OCARINA_BTN_C_UP] = GameInteractor_Should(VB_HAVE_OCARINA_NOTE_D5, true) ? yellow : unavailable,
+        };
 
         gDPPipeSync(POLY_OPA_DISP++);
         gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
@@ -566,27 +538,8 @@ void KaleidoScope_DrawQuestStatus(PlayState* play, GraphicsContext* gfxCtx) {
                     gDPPipeSync(POLY_OPA_DISP++);
 
                     s16 Notes_alpha = D_8082A150[sp218];
-                    if (D_8082A124[sp218] == 0) {
-                        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, aButtonColor.r, aButtonColor.g, aButtonColor.b,
-                                        Notes_alpha);
-                    } else {
-                        if (D_8082A124[sp218] == OCARINA_BTN_C_UP) {
-                            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, cUpButtonColor.r, cUpButtonColor.g, cUpButtonColor.b,
-                                            Notes_alpha);
-                        } else if (D_8082A124[sp218] == OCARINA_BTN_C_LEFT) {
-                            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, cLeftButtonColor.r, cLeftButtonColor.g,
-                                            cLeftButtonColor.b, Notes_alpha);
-                        } else if (D_8082A124[sp218] == OCARINA_BTN_C_RIGHT) {
-                            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, cRightButtonColor.r, cRightButtonColor.g,
-                                            cRightButtonColor.b, Notes_alpha);
-                        } else if (D_8082A124[sp218] == OCARINA_BTN_C_DOWN) {
-                            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, cDownButtonColor.r, cDownButtonColor.g,
-                                            cDownButtonColor.b, Notes_alpha);
-                        } else {
-                            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, cButtonsColor.r, cButtonsColor.g, cButtonsColor.b,
-                                            Notes_alpha);
-                        }
-                    }
+                    Color_RGB8 noteColor = noteColors[D_8082A124[sp218]];
+                    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, noteColor.r, noteColor.g, noteColor.b, Notes_alpha);
 
                     gDPSetEnvColor(POLY_OPA_DISP++, 10, 10, 10, 0);
                     gSPVertex(POLY_OPA_DISP++, &pauseCtx->questVtx[sp21A], 4, 0);
@@ -615,27 +568,8 @@ void KaleidoScope_DrawQuestStatus(PlayState* play, GraphicsContext* gfxCtx) {
 
                 if (pauseCtx->unk_1E4 == 8) {
                     s16 Notes_alpha = 200;
-                    if (gOcarinaSongButtons[sp224].buttonsIndex[phi_s3] == 0) {
-                        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, aButtonColor.r, aButtonColor.g, aButtonColor.b,
-                                        Notes_alpha);
-                    } else {
-                        if (gOcarinaSongButtons[sp224].buttonsIndex[phi_s3] == OCARINA_BTN_C_UP) {
-                            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, cUpButtonColor.r, cUpButtonColor.g, cUpButtonColor.b,
-                                            Notes_alpha);
-                        } else if (gOcarinaSongButtons[sp224].buttonsIndex[phi_s3] == OCARINA_BTN_C_LEFT) {
-                            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, cLeftButtonColor.r, cLeftButtonColor.g,
-                                            cLeftButtonColor.b, Notes_alpha);
-                        } else if (gOcarinaSongButtons[sp224].buttonsIndex[phi_s3] == OCARINA_BTN_C_RIGHT) {
-                            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, cRightButtonColor.r, cRightButtonColor.g,
-                                            cRightButtonColor.b, Notes_alpha);
-                        } else if (gOcarinaSongButtons[sp224].buttonsIndex[phi_s3] == OCARINA_BTN_C_DOWN) {
-                            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, cDownButtonColor.r, cDownButtonColor.g,
-                                            cDownButtonColor.b, Notes_alpha);
-                        } else {
-                            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, cButtonsColor.r, cButtonsColor.g, cButtonsColor.b,
-                                            Notes_alpha);
-                        }
-                    }
+                    Color_RGB8 noteColor = noteColors[gOcarinaSongButtons[sp224].buttonsIndex[phi_s3]];
+                    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, noteColor.r, noteColor.g, noteColor.b, Notes_alpha);
                 } else {
                     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 150, 150, 150, 150);
                 }
@@ -687,27 +621,8 @@ void KaleidoScope_DrawQuestStatus(PlayState* play, GraphicsContext* gfxCtx) {
                     gDPPipeSync(POLY_OPA_DISP++);
 
                     s16 Notes_alpha = D_8082A150[phi_s3];
-                    if (D_8082A124[phi_s3] == 0) {
-                        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, aButtonColor.r, aButtonColor.g, aButtonColor.b,
-                                        Notes_alpha);
-                    } else {
-                        if (gOcarinaSongButtons[sp224].buttonsIndex[phi_s3] == OCARINA_BTN_C_UP) {
-                            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, cUpButtonColor.r, cUpButtonColor.g, cUpButtonColor.b,
-                                            Notes_alpha);
-                        } else if (gOcarinaSongButtons[sp224].buttonsIndex[phi_s3] == OCARINA_BTN_C_LEFT) {
-                            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, cLeftButtonColor.r, cLeftButtonColor.g,
-                                            cLeftButtonColor.b, Notes_alpha);
-                        } else if (gOcarinaSongButtons[sp224].buttonsIndex[phi_s3] == OCARINA_BTN_C_RIGHT) {
-                            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, cRightButtonColor.r, cRightButtonColor.g,
-                                            cRightButtonColor.b, Notes_alpha);
-                        } else if (gOcarinaSongButtons[sp224].buttonsIndex[phi_s3] == OCARINA_BTN_C_DOWN) {
-                            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, cDownButtonColor.r, cDownButtonColor.g,
-                                            cDownButtonColor.b, Notes_alpha);
-                        } else {
-                            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, cButtonsColor.r, cButtonsColor.g, cButtonsColor.b,
-                                            Notes_alpha);
-                        }
-                    }
+                    Color_RGB8 noteColor = noteColors[D_8082A124[phi_s3]];
+                    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, noteColor.r, noteColor.g, noteColor.b, Notes_alpha);
 
                     gDPSetEnvColor(POLY_OPA_DISP++, 10, 10, 10, 0);
 

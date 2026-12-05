@@ -140,16 +140,16 @@ void EnKusa_DropCollectible(EnKusa* this, PlayState* play) {
             if (dropParams >= 0xD) {
                 dropParams = 0;
             }
-            Item_DropCollectibleRandom(play, NULL, &this->actor.world.pos, dropParams << 4);
+            Item_DropCollectibleRandom(play, NULL, &this->actor.world.pos, dropParams << 4, ITEM_DROP_SOURCE_CONTAINER);
             break;
         case ENKUSA_TYPE_1:
             if (CVarGetInteger(CVAR_ENHANCEMENT("NoRandomDrops"), 0)) {
-            } else if (CVarGetInteger(CVAR_ENHANCEMENT("NoHeartDrops"), 0)) {
-                Item_DropCollectible(play, &this->actor.world.pos, ITEM00_SEEDS);
             } else if (Rand_ZeroOne() < 0.5f) {
-                Item_DropCollectible(play, &this->actor.world.pos, ITEM00_SEEDS);
+                Item_DropCollectibleFromOrdinarySource(play, &this->actor.world.pos, ITEM00_SEEDS,
+                                                       ITEM_DROP_SOURCE_CONTAINER);
             } else {
-                Item_DropCollectible(play, &this->actor.world.pos, ITEM00_HEART);
+                Item_DropCollectibleFromOrdinarySource(play, &this->actor.world.pos, ITEM00_HEART,
+                                                       ITEM_DROP_SOURCE_CONTAINER);
             }
             break;
     }

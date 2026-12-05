@@ -111,8 +111,10 @@ set(PROJECT_NAME soh)
 ################################################################################
 # Sources
 ################################################################################
-configure_file( ${CMAKE_CURRENT_SOURCE_DIR}/src/boot/build.c.in ${CMAKE_CURRENT_SOURCE_DIR}/src/boot/build.c @ONLY)
-configure_file( ${CMAKE_CURRENT_SOURCE_DIR}/properties.h.in ${CMAKE_CURRENT_SOURCE_DIR}/properties.h @ONLY)
+set(SOH_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+configure_file(src/boot/build.c.in "${SOH_GENERATED_DIR}/build.c" @ONLY)
+configure_file(properties.h.in "${SOH_GENERATED_DIR}/properties.h" @ONLY)
+set_source_files_properties(Resource.rc PROPERTIES INCLUDE_DIRECTORIES "${SOH_GENERATED_DIR}")
 
 set(Header_Files "resource.h")
 source_group("headers" FILES ${Header_Files})
@@ -184,6 +186,8 @@ endif()
 
 # src (decomp) {{{
 file(GLOB_RECURSE src__ CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} "src/*.c" "src/*.h")
+list(REMOVE_ITEM src__ "src/boot/build.c")
+list(APPEND src__ "${SOH_GENERATED_DIR}/build.c")
 set_source_files_properties(${src__} PROPERTIES COMPILE_OPTIONS "${WARNING_OVERRIDE}")
 
 list(APPEND src__ ${CMAKE_CURRENT_SOURCE_DIR}/Resource.rc)
@@ -227,6 +231,11 @@ set(ALL_FILES
 # Target
 ################################################################################
 add_executable(${PROJECT_NAME} ${ALL_FILES})
+
+option(SOH_ENABLE_LAKE_DIAGNOSTICS "Enable disposable Lake Shuffle diagnostics" OFF)
+if(SOH_ENABLE_LAKE_DIAGNOSTICS)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE SOH_ENABLE_LAKE_DIAGNOSTICS)
+endif()
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
 use_props(${PROJECT_NAME} "${CMAKE_CONFIGURATION_TYPES}" "${DEFAULT_CXX_PROPS}")
@@ -753,8 +762,14 @@ INSTALL(FILES $<TARGET_PDB_FILE:soh> DESTINATION debug COMPONENT ship)
 INSTALL(FILES ${CMAKE_BINARY_DIR}/soh/soh.o2r DESTINATION . COMPONENT ship)
 endif()
 
-find_program(CURL NAMES curl DOC "Path to the curl program.  Used to download files.")
-execute_process(COMMAND ${CURL} -sSfL https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/master/gamecontrollerdb.txt -o ${CMAKE_BINARY_DIR}/gamecontrollerdb.txt OUTPUT_VARIABLE RESULT)
+if(SOH_REUSE_LOCAL_DEPENDENCIES)
+    if(NOT EXISTS "${CMAKE_BINARY_DIR}/gamecontrollerdb.txt")
+        message(FATAL_ERROR "Restore gamecontrollerdb.txt before configuring with local dependencies")
+    endif()
+else()
+    find_program(CURL NAMES curl DOC "Path to the curl program.  Used to download files.")
+    execute_process(COMMAND ${CURL} -sSfL https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/master/gamecontrollerdb.txt -o ${CMAKE_BINARY_DIR}/gamecontrollerdb.txt OUTPUT_VARIABLE RESULT)
+endif()
 
 if("${CMAKE_SYSTEM_NAME}" STREQUAL "Darwin")
 configure_file( ${CMAKE_CURRENT_SOURCE_DIR}/macosx/Info.plist.in ${CMAKE_BINARY_DIR}/macosx/Info.plist @ONLY)

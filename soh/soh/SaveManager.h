@@ -5,6 +5,7 @@
 #define SECTION_PARENT_NONE -1
 typedef struct {
     u8 valid;
+    u8 configBlocked;
     u16 deaths;
     u8 playerName[8];
     u16 healthCapacity;
@@ -48,6 +49,7 @@ typedef enum {
 #ifdef __cplusplus
 
 #include <map>
+#include <atomic>
 #include <string>
 #include <functional>
 #include <vector>
@@ -87,8 +89,13 @@ class SaveManager {
     void SaveSection(int fileNum, int sectionID, bool threaded);
     int GetSaveSectionID(std::string& name);
     void SaveGlobal();
-    void LoadFile(int fileNum);
+    bool LoadFile(int fileNum);
     bool SaveFile_Exist(int fileNum);
+    uint64_t GetSlotLifetime(u8 slot) const {
+        return slot < loadGeneration.size() ? loadGeneration[slot].load() : 0;
+    }
+    // Main-thread, full snapshot, create-only. Failure leaves live state/candidate unchanged.
+    bool CreateFileFromSnapshot(int fileNum, const SaveContext& snapshot, std::string& error);
     void ThreadPoolWait();
 
     // Adds a function that is called when we are intializing a save, including when we are loading a save.
@@ -105,7 +112,7 @@ class SaveManager {
     // versions.
     void AddPostFunction(const std::string& name, PostFunc func);
 
-    void CopyZeldaFile(int from, int to);
+    bool CopyZeldaFile(int from, int to);
     void DeleteZeldaFile(int fileNum);
     bool IsRandoFile();
 
@@ -162,7 +169,8 @@ class SaveManager {
     void ConvertFromUnversioned();
     void CreateDefaultGlobal();
 
-    void SaveFileThreaded(int fileNum, const SaveContext& saveContext, int sectionID);
+    bool SaveFileThreaded(int fileNum, const SaveContext& saveContext, int sectionID, uint64_t generation,
+                          bool createOnly = false, std::string* error = nullptr);
 
     void InitMeta(int slotNum);
     void StartupCheckAndInitMeta(int slotNum);
@@ -178,6 +186,7 @@ class SaveManager {
     static void LoadBaseVersion2();
     static void LoadBaseVersion3();
     static void LoadBaseVersion4();
+    static void LoadBaseVersion5();
     static void SaveBase(const SaveContext& saveContext, int sectionID, bool fullSave);
 
     std::vector<InitFunc> initFuncs;
@@ -196,6 +205,8 @@ class SaveManager {
     nlohmann::json::iterator currentJsonArrayContext;
     std::shared_ptr<BS::thread_pool> smThreadPool;
     std::mutex saveMtx;
+    std::array<std::atomic_bool, MaxFiles> configWriteBlocked{};
+    std::array<std::atomic<uint64_t>, MaxFiles> loadGeneration{};
 };
 
 #else
@@ -206,6 +217,6 @@ void Save_SaveFile(void);
 void Save_SaveSection(int sectionID);
 void Save_SaveGlobal(void);
 SaveFileMetaInfo* Save_GetSaveMetaInfo(int fileNum);
-void Save_CopyFile(int from, int to);
+int Save_CopyFile(int from, int to);
 void Save_DeleteFile(int fileNum);
 #endif

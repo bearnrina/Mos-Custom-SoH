@@ -1,3 +1,4 @@
+#include "soh/Enhancements/randomizer/LocalWorldShuffle.h"
 #include <unordered_set>
 
 #include <ship/Context.h>
@@ -63,6 +64,10 @@ void SaveExcludedLocations() {
 }
 
 void DrawLocationsMenu(WidgetInfo& info) {
+    if (LocalWorldShuffle_IsGenerating()) {
+        ImGui::TextUnformatted("Shuffle Mode generation is finishing. Please wait.");
+        return;
+    }
     auto ctx = Rando::Context::GetInstance();
     int32_t currMQDungeonSetting = CVarGetInteger(CVAR_RANDOMIZER_SETTING("MQDungeons"), 0) |
                                    CVarGetInteger(CVAR_RANDOMIZER_SETTING("MQDungeonCount"), 0) << 8;
@@ -349,6 +354,10 @@ void UpdateMenuTricks() {
 }
 
 void DrawTricksMenu(WidgetInfo& info) {
+    if (LocalWorldShuffle_IsGenerating()) {
+        ImGui::TextUnformatted("Shuffle Mode generation is finishing. Please wait.");
+        return;
+    }
     auto ctx = Rando::Context::GetInstance();
     auto randoSettings = Rando::Settings::GetInstance();
     static ImVec2 cellPadding(8.0f, 8.0f);
@@ -715,9 +724,11 @@ void SohMenu::AddMenuRandomizer() {
                      .Size(ImVec2(250.f, 0.f))
                      .DisabledTooltip("Must be on File Select to generate a randomizer seed."));
     AddWidget(path, "Randomize All Settings", WIDGET_BUTTON)
-        .Callback([](WidgetInfo& info) { Rando::Settings::GetInstance()->RandomizeAllSettings(); })
+        .Callback([](WidgetInfo& info) {
+            if (!LocalWorldShuffle_IsGenerating()) Rando::Settings::GetInstance()->RandomizeAllSettings();
+        })
         .PreFunc([](WidgetInfo& info) {
-            info.options->disabled = IsRandoGenerating() || CVarGetInteger(CVAR_GENERAL("OnFileSelectNameEntry"), 0);
+            info.options->disabled = LocalWorldShuffle_IsGenerating() || IsRandoGenerating() || CVarGetInteger(CVAR_GENERAL("OnFileSelectNameEntry"), 0);
         })
         .Options(ButtonOptions()
                      .Size(ImVec2(250.f, 0.f))

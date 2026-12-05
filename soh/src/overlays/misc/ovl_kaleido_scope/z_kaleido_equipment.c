@@ -167,6 +167,45 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
+static void KaleidoScope_DrawEquipmentCount(PlayState* play, const Vtx* icon, u16 count) {
+    extern const char* _gAmmoDigit0Tex[];
+    static const u8 plusGlyph[64] = {
+        0,0,0,0,0,0,0,0,
+        0,0,0,255,0,0,0,0,
+        0,0,0,255,0,0,0,0,
+        0,255,255,255,255,255,0,0,
+        0,0,0,255,0,0,0,0,
+        0,0,0,255,0,0,0,0,
+        0,0,0,0,0,0,0,0,
+        0,0,0,0,0,0,0,0,
+    };
+    const s32 glyphs = count > 9 ? 2 : 1;
+    Vtx* digits = Graph_Alloc(play->state.gfxCtx, glyphs * 4 * sizeof(Vtx));
+    if (!digits) return;
+
+    OPEN_DISPS(play->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, play->pauseCtx.alpha);
+    for (s32 glyph = 0; glyph < glyphs; ++glyph) {
+        Vtx* quad = &digits[glyph * 4];
+        const s16 x = icon[2].v.ob[0] + 2 + glyph * 6;
+        const s16 y = icon[2].v.ob[1] + 2;
+        for (s32 i = 0; i < 4; ++i) {
+            quad[i] = icon[i];
+            quad[i].v.ob[0] = x + ((i & 1) ? 8 : 0);
+            quad[i].v.ob[1] = y + ((i & 2) ? 0 : 8);
+            quad[i].v.tc[0] = (i & 1) ? 8 << 5 : 0;
+            quad[i].v.tc[1] = (i & 2) ? 8 << 5 : 0;
+        }
+        gSPVertex(POLY_OPA_DISP++, quad, 4, 0);
+        void* texture = glyph == 0 ? (void*)_gAmmoDigit0Tex[count > 9 ? 9 : count] : (void*)plusGlyph;
+        POLY_OPA_DISP = KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, texture, 8, 8, 0);
+    }
+    gDPPipeSync(POLY_OPA_DISP++);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
 void KaleidoScope_DrawEquipment(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
     Input* input = &play->state.input[0];
@@ -835,6 +874,17 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
                 KaleidoScope_DrawQuadTextureRGBA32(play->state.gfxCtx, gItemIcons[itemId], 32, 32, point);
             }
             gSPGrayscale(POLY_OPA_DISP++, false);
+        }
+    }
+
+    if (Inventory_EquipmentStacksEnabled()) {
+        const u8 items[] = { ITEM_SHIELD_DEKU, ITEM_SHIELD_HYLIAN, ITEM_TUNIC_GORON, ITEM_TUNIC_ZORA };
+        const u8 vertices[] = { 16 + 4, 16 + 8, 32 + 8, 32 + 12 };
+        for (s32 item = 0; item < ARRAY_COUNT(items); ++item) {
+            const u16 count = Inventory_GetEquipmentCount(&gSaveContext, items[item]);
+            if (count > 1) {
+                KaleidoScope_DrawEquipmentCount(play, &pauseCtx->equipVtx[vertices[item]], count);
+            }
         }
     }
 

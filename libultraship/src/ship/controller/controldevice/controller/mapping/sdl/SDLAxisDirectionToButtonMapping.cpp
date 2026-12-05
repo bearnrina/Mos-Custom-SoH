@@ -19,6 +19,18 @@ void SDLAxisDirectionToButtonMapping::UpdatePad(CONTROLLERBUTTONS_T& padButtons)
         return;
     }
 
+    for (const auto& [instanceId, gamepad] : Context::GetRawInstance()
+                                                 ->GetControlDeck()
+                                                 ->GetConnectedPhysicalDeviceManager()
+                                                 ->GetConnectedSDLGamepadsForPort(mPortIndex)) {
+        if (IsPressedOnGamepad(gamepad)) {
+            padButtons |= mBitmask;
+            return;
+        }
+    }
+}
+
+bool SDLAxisDirectionToButtonMapping::IsPressedOnGamepad(SDL_GameController* gamepad) {
     int32_t axisThresholdPercentage = 25;
     if (AxisIsStick()) {
         axisThresholdPercentage = Ship::Context::GetRawInstance()
@@ -32,18 +44,10 @@ void SDLAxisDirectionToButtonMapping::UpdatePad(CONTROLLERBUTTONS_T& padButtons)
                                       ->GetTriggerAxisThresholdPercentage();
     }
 
-    for (const auto& [instanceId, gamepad] : Context::GetRawInstance()
-                                                 ->GetControlDeck()
-                                                 ->GetConnectedPhysicalDeviceManager()
-                                                 ->GetConnectedSDLGamepadsForPort(mPortIndex)) {
-        const auto axisValue = SDL_GameControllerGetAxis(gamepad, mControllerAxis);
-
-        auto axisMinValue = SDL_JOYSTICK_AXIS_MAX * (axisThresholdPercentage / 100.0f);
-        if ((mAxisDirection == POSITIVE && axisValue > axisMinValue) ||
-            (mAxisDirection == NEGATIVE && axisValue < -axisMinValue)) {
-            padButtons |= mBitmask;
-        }
-    }
+    const auto axisValue = SDL_GameControllerGetAxis(gamepad, mControllerAxis);
+    const auto axisMinValue = SDL_JOYSTICK_AXIS_MAX * (axisThresholdPercentage / 100.0f);
+    return (mAxisDirection == POSITIVE && axisValue > axisMinValue) ||
+           (mAxisDirection == NEGATIVE && axisValue < -axisMinValue);
 }
 
 int8_t SDLAxisDirectionToButtonMapping::GetMappingType() {

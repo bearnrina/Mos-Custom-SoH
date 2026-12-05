@@ -1,3 +1,4 @@
+#include "soh/Enhancements/MoDebugMode.h"
 #include "global.h"
 #include "vt.h"
 
@@ -353,6 +354,7 @@ u8 CheckBridgeRewardCount() {
 }
 
 void Play_Init(GameState* thisx) {
+    ((PlayState*)thisx)->interfaceCtx.shopRupeesRemaining = 0;
     PlayState* play = (PlayState*)thisx;
     GraphicsContext* gfxCtx = play->state.gfxCtx;
     uintptr_t zAlloc;
@@ -1221,6 +1223,15 @@ void Play_Update(PlayState* play) {
             SkyboxDraw_Update(&play->skyboxCtx);
 
             PLAY_LOG(3716);
+
+            PauseContext* pause = &play->pauseCtx;
+            const u16 debugMask = CVarGetInteger(CVAR_ENHANCEMENT("NGCKaleidoSwitcher"), 0) ? BTN_Z : BTN_L;
+            if (MoDebugCombinationActive(MO_DEBUG_PAUSE_MENU, input[0].cur.button, input[0].press.button, debugMask) &&
+                R_PAUSE_MENU_MODE >= 3 && pause->state == 6 && pause->debugState == 0 &&
+                (pause->unk_1E4 == 0 || pause->unk_1E4 == 8)) {
+                pause->debugState = 1;
+                input[0].press.button &= ~debugMask;
+            }
 
             if ((play->pauseCtx.state != 0) || (play->pauseCtx.debugState != 0)) {
                 PLAY_LOG(3721);

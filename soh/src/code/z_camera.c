@@ -1,3 +1,4 @@
+#include "soh/Enhancements/MoDebugMode.h"
 #include <libultraship/libultra.h>
 #include "global.h"
 #include "vt.h"
@@ -7666,7 +7667,7 @@ Vec3s Camera_Update(Camera* camera) {
     }
 
     // enable/disable debug cam
-    if (CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0) &&
+    if (MoDebugModeEnabled() &&
         CHECK_BTN_ALL(D_8015BD7C->state.input[2].press.button, BTN_START)) {
         gDbgCamEnabled ^= 1;
         if (gDbgCamEnabled) {
@@ -7750,7 +7751,7 @@ Vec3s Camera_Update(Camera* camera) {
     }
 
     if (camera->timer != -1 && CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_DRIGHT) &&
-        CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0)) {
+        MoDebugModeEnabled()) {
         camera->timer = 0;
     }
 

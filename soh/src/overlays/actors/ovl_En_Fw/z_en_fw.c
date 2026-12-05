@@ -265,7 +265,7 @@ void EnFw_Run(EnFw* this, PlayState* play) {
             }
             flareDancer = this->actor.parent;
             flareDancer->params |= 0x4000;
-            Item_DropCollectibleRandom(play, NULL, &this->actor.world.pos, 0xA0);
+            Item_DropCollectibleRandom(play, NULL, &this->actor.world.pos, 0xA0, ITEM_DROP_SOURCE_ENEMY);
             Actor_Kill(&this->actor);
             return;
         }

@@ -1,3 +1,4 @@
+#include "soh/Enhancements/SkulltulaShuffleRules.h"
 #include <ship/Context.h>
 #include <fstream>
 #include <filesystem>
@@ -6,6 +7,10 @@
 #include <mutex>
 #ifdef _WIN32
 #include <io.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #elif !defined(__SWITCH__) && !defined(__WIIU__)
 #include <unistd.h>
 #endif
@@ -13,8 +18,12 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "SaveManager.h"
+#include "Enhancements/NewGameConfig.h"
+#include "Enhancements/randomizer/GoronKeyRingsShop.h"
+#include "Enhancements/randomizer/ProgressionInsurance.h"
 #include "Enhancements/randomizer/LocalWorldShuffle.h"
 #include <stdexcept>
+#include <cerrno>
 #include <random>
 #include "OTRGlobals.h"
 #include "Enhancements/game-interactor/GameInteractor.h"
@@ -65,8 +74,22 @@ int copy_file(const char* src, const char* dst) {
 #endif
 
 // Write to temp file and only swap once fully on disk
-static bool WriteFileSafely(const std::filesystem::path& fileName, const std::filesystem::path& tempFile,
-                            const std::string& contents) {
+static bool WriteFileSafely(const std::filesystem::path& fileName, const std::filesystem::path& tempBase,
+                            const std::string& contents, bool createOnly = false) {
+    auto tempFile = tempBase;
+    if (createOnly) {
+        // Keep simultaneous creation attempts from truncating each other's temp.
+        // PID separates live processes; the counter separates attempts in this process.
+        static std::atomic<uint64_t> serial{0};
+#ifdef _WIN32
+        const auto pid = GetCurrentProcessId();
+#elif !defined(__SWITCH__) && !defined(__WIIU__)
+        const auto pid = getpid();
+#else
+        const int pid = 0; // Create-only publication below is unsupported on these platforms.
+#endif
+        tempFile += ".create-" + std::to_string(pid) + "-" + std::to_string(++serial);
+    }
 #ifdef _WIN32
     FILE* w = _wfopen(tempFile.c_str(), L"wb");
 #else
@@ -89,6 +112,27 @@ static bool WriteFileSafely(const std::filesystem::path& fileName, const std::fi
         SPDLOG_ERROR("Failed to write {}, keeping previous {}", tempFile.string(), fileName.string());
         std::filesystem::remove(tempFile, ec);
         return false;
+    }
+    if (createOnly) {
+#ifdef _WIN32
+        // No MOVEFILE_REPLACE_EXISTING: a raced occupied slot is never overwritten.
+        if (!MoveFileExW(tempFile.c_str(), fileName.c_str(), MOVEFILE_WRITE_THROUGH))
+            ec = std::error_code(GetLastError(), std::system_category());
+#elif !defined(__SWITCH__) && !defined(__WIIU__)
+        // Same-directory hard-link publication is atomic and fails on EEXIST.
+        if (link(tempFile.c_str(), fileName.c_str()) != 0)
+            ec = std::error_code(errno, std::generic_category());
+#else
+        ec = std::make_error_code(std::errc::operation_not_supported);
+#endif
+        if (ec) {
+            SPDLOG_ERROR("Create-only publication refused: {}", ec.message());
+            std::error_code cleanup;
+            std::filesystem::remove(tempFile, cleanup);
+            return false;
+        }
+        std::filesystem::remove(tempFile, ec); // POSIX unlink; Windows already moved it.
+        return true;
     }
 #if defined(__SWITCH__) || defined(__WIIU__)
     std::filesystem::remove(fileName, ec);
@@ -182,6 +226,282 @@ std::vector<RandomizerHint> Rando::StaticData::oldVerHintOrder{
 
 uint16_t Rando::StaticData::oldVerGossipStoneStart = 706;
 
+
+namespace {
+struct ConfigRefusal : std::runtime_error { using std::runtime_error::runtime_error; };
+
+bool ConfigsEqual(const NewGameConfigSaveData& a, const NewGameConfigSaveData& b) {
+    const u8 aVersion = a.sectionVersion ? a.sectionVersion : NEW_GAME_CONFIG_VERSION;
+    const u8 bVersion = b.sectionVersion ? b.sectionVersion : NEW_GAME_CONFIG_VERSION;
+    if (aVersion != bVersion) return false;
+    return a.policy == b.policy && a.itemShuffle == b.itemShuffle && a.enemyShuffle == b.enemyShuffle &&
+           a.bankHylia == b.bankHylia && a.mapMania == b.mapMania && a.itemBackend == b.itemBackend &&
+           a.itemRulesVersion == b.itemRulesVersion && a.enemyBackend == b.enemyBackend &&
+           a.customShopItems == b.customShopItems && a.requireChildWallet == b.requireChildWallet &&
+           a.enemyRulesVersion == b.enemyRulesVersion && a.enemySeed == b.enemySeed &&
+           a.skulltulaRulesVersion == b.skulltulaRulesVersion && a.skulltulaSeed == b.skulltulaSeed &&
+           a.skulltulaMasterQuest == b.skulltulaMasterQuest;
+}
+
+// Read wide integers before narrowing: JSON booleans/floats/strings are not enums.
+uint64_t ConfigInteger(const nlohmann::json& object, const char* key, uint64_t maximum) {
+    if (!object.is_object() || !object.contains(key)) throw ConfigRefusal("Missing configuration field.");
+    const auto& v = object.at(key);
+    if (!v.is_number_integer() || (!v.is_number_unsigned() && v.get<int64_t>() < 0))
+        throw ConfigRefusal("Configuration fields must be nonnegative integers.");
+    const auto value = v.get<uint64_t>();
+    if (value > maximum) throw ConfigRefusal("Configuration field is outside its supported range.");
+    return value;
+}
+
+NewGameConfigSaveData ParseNewGameConfig(const nlohmann::json& section) {
+    const auto sectionVersion = ConfigInteger(section, "version", UINT32_MAX);
+    if (sectionVersion < NEW_GAME_CONFIG_VERSION || sectionVersion > NEW_GAME_CONFIG_VERSION_V5)
+        throw ConfigRefusal("This save uses an unsupported new-game configuration version.");
+    if (!section.contains("data") || !section.at("data").is_object())
+        throw ConfigRefusal("New-game configuration data must be an object.");
+    const auto& d = section.at("data");
+    NewGameConfigSaveData c{};
+    c.policy = static_cast<u8>(ConfigInteger(d, "policy", NEW_GAME_CONFIG_LOCKED));
+    c.itemShuffle = static_cast<u8>(ConfigInteger(d, "itemShuffle", NEW_GAME_CONFIG_GLOBAL));
+    c.enemyShuffle = static_cast<u8>(ConfigInteger(d, "enemyShuffle", NEW_GAME_CONFIG_GLOBAL));
+    c.bankHylia = static_cast<u8>(ConfigInteger(d, "bankHylia", NEW_GAME_CONFIG_ON));
+    c.mapMania = static_cast<u8>(ConfigInteger(d, "mapMania", NEW_GAME_CONFIG_ON));
+    c.itemBackend = static_cast<u16>(ConfigInteger(d, "itemBackend", UINT16_MAX));
+    c.itemRulesVersion = static_cast<u16>(ConfigInteger(d, "itemRulesVersion", UINT16_MAX));
+    c.enemyBackend = static_cast<u16>(ConfigInteger(d, "enemyBackend", UINT16_MAX));
+    c.enemyRulesVersion = static_cast<u16>(ConfigInteger(d, "enemyRulesVersion", UINT16_MAX));
+    c.sectionVersion = static_cast<u8>(sectionVersion);
+    const bool hybrid = sectionVersion == NEW_GAME_CONFIG_VERSION_V4;
+    if (sectionVersion == NEW_GAME_CONFIG_VERSION_V5) {
+        c.skulltulaRulesVersion = static_cast<u8>(ConfigInteger(d, "skulltulaRulesVersion", NEW_GAME_SKULLTULA_RULES_V2));
+        if (!c.itemShuffle && !c.enemyShuffle) {
+            c.skulltulaSeed = static_cast<u32>(ConfigInteger(d, "skulltulaSeed", UINT32_MAX));
+            c.skulltulaMasterQuest = static_cast<u8>(ConfigInteger(d, "skulltulaMasterQuest", 1));
+        } else if (d.contains("skulltulaSeed") || d.contains("skulltulaMasterQuest")) {
+            throw ConfigRefusal("Unexpected independent Skulltula seed or layout.");
+        }
+    }
+    const bool enemyOnly = !c.itemShuffle && (hybrid || (sectionVersion == NEW_GAME_CONFIG_VERSION_V5 && c.enemyShuffle));
+    const bool payloadFree = enemyOnly || NewGameConfig_IsSkulltulaOnly(&c);
+    if (sectionVersion >= NEW_GAME_CONFIG_VERSION_V2 && !payloadFree) {
+        c.customShopItems = static_cast<u8>(ConfigInteger(d, "customShopItems", NEW_GAME_CONFIG_ON));
+    }
+    if (sectionVersion >= NEW_GAME_CONFIG_VERSION_V3 && (!payloadFree || d.contains("requireChildWallet"))) {
+        c.requireChildWallet = static_cast<u8>(ConfigInteger(d, "requireChildWallet", NEW_GAME_CONFIG_ON));
+    }
+    if (enemyOnly) {
+        c.enemySeed = static_cast<u32>(ConfigInteger(d, "enemySeed", UINT32_MAX));
+    } else if (d.contains("enemySeed")) {
+        throw ConfigRefusal("Unexpected independent enemy seed.");
+    }
+    return c;
+}
+
+std::unique_ptr<LocalWorldShuffleSaveData> ParseLockedLocalWorld(const nlohmann::json& section, u16 rules) {
+    static_assert(LOCAL_WORLD_SHUFFLE_VERSION == 4, "Review rules-1 compatibility before changing the Local World schema.");
+    if (ConfigInteger(section, "version", UINT32_MAX) != LOCAL_WORLD_SHUFFLE_VERSION)
+        throw ConfigRefusal("Locked Local requires Local World payload schema v4.");
+    if (!section.contains("data") || !section.at("data").is_object())
+        throw ConfigRefusal("Missing Local World payload.");
+    const auto& d = section.at("data");
+    auto data = std::make_unique<LocalWorldShuffleSaveData>();
+    data->state = static_cast<u8>(ConfigInteger(d, "state", LOCAL_WORLD_SHUFFLE_FAILED));
+    data->masterQuest = static_cast<u8>(ConfigInteger(d, "masterQuest", 1));
+    data->forestSwordQuest = static_cast<u8>(ConfigInteger(d, "forestSwordQuest", 1));
+    data->startingHearts = static_cast<u8>(ConfigInteger(d, "startingHearts", 5));
+    data->seed = static_cast<u32>(ConfigInteger(d, "seed", UINT32_MAX));
+    data->seedRating = static_cast<u8>(ConfigInteger(d, "seedRating", LOCAL_WORLD_RATING_UNVERIFIED));
+    data->npcPrizesEnabled = static_cast<u8>(ConfigInteger(d, "npcPrizesEnabled", 1));
+    data->placementCount = static_cast<u16>(ConfigInteger(d, "placementCount", LOCAL_WORLD_SHUFFLE_MAX_CHECKS));
+    if (!d.contains("placements") || !d.at("placements").is_array() ||
+        d.at("placements").size() != data->placementCount ||
+        !d.contains("npcRepeatPrizes") || !d.at("npcRepeatPrizes").is_array() ||
+        d.at("npcRepeatPrizes").size() != LOCAL_WORLD_NPC_REPEAT_PRIZE_COUNT)
+        throw ConfigRefusal("Local World array lengths do not match the schema.");
+    for (size_t i = 0; i < data->placementCount; ++i) {
+        const auto& p = d.at("placements").at(i);
+        auto& v = data->placements[i];
+        v.check = static_cast<u16>(ConfigInteger(p, "check", UINT16_MAX));
+        v.item = static_cast<u16>(ConfigInteger(p, "item", UINT16_MAX));
+        v.collected = static_cast<u8>(ConfigInteger(p, "collected", 1));
+        v.childAccessible = static_cast<u8>(ConfigInteger(p, "childAccessible", 1));
+        v.adultAccessible = static_cast<u8>(ConfigInteger(p, "adultAccessible", 1));
+    }
+    for (size_t i = 0; i < LOCAL_WORLD_NPC_REPEAT_PRIZE_COUNT; ++i) {
+        const nlohmann::json value = {{"item", d.at("npcRepeatPrizes").at(i)}};
+        data->npcRepeatPrizes[i] = static_cast<u16>(ConfigInteger(value, "item", UINT16_MAX));
+    }
+    if (data->npcPrizesEnabled != 1 || !LocalWorldShuffle_ValidateData(data.get(), rules))
+        throw ConfigRefusal("Locked Local requires a valid READY rules-1 Local World table.");
+    return data;
+}
+
+ProgressionInsuranceSaveData ParseProgressionInsurance(const nlohmann::json& section) {
+    if (ConfigInteger(section, "version", UINT32_MAX) != PROGRESSION_INSURANCE_VERSION ||
+        !section.contains("data") || !section.at("data").is_object())
+        throw ConfigRefusal("Unsupported Progression Insurance section.");
+    const auto& data = section.at("data");
+    ProgressionInsuranceSaveData history{};
+    history.daruniaRewardClaimed = static_cast<u8>(ConfigInteger(data, "daruniaRewardClaimed", 1));
+    if (!data.contains("events") || !data.at("events").is_array() ||
+        data.at("events").size() > PROGRESSION_INSURANCE_STEP_COUNT)
+        throw ConfigRefusal("Invalid Progression Insurance event count.");
+    const auto& events = data.at("events");
+    history.eventCount = static_cast<u8>(events.size());
+    for (size_t i = 0; i < events.size(); ++i) {
+        const auto& event = events.at(i);
+        auto& receipt = history.events[i];
+        receipt.stepId = static_cast<u8>(ConfigInteger(event, "stepId", PROGRESSION_INSURANCE_STEP_COUNT - 1));
+        receipt.kind = static_cast<u8>(ConfigInteger(event, "kind", PROGRESSION_INSURANCE_SHOP));
+        receipt.checkId = static_cast<u16>(ConfigInteger(event, "checkId", UINT16_MAX));
+    }
+    return history;
+}
+
+constexpr size_t divingEventWord = EVENTCHKINF_OBTAINED_SILVER_SCALE >> 4;
+constexpr u16 divingEventMask = 1u << (EVENTCHKINF_OBTAINED_SILVER_SCALE & 0xf);
+
+bool EquipmentCountsMatch(u16 mask, const EquipmentCountsSaveData& counts) {
+    return ((mask & Inventory_EquipmentStackMask(ITEM_SHIELD_DEKU)) != 0) == (counts.dekuShield != 0) &&
+           ((mask & Inventory_EquipmentStackMask(ITEM_SHIELD_HYLIAN)) != 0) == (counts.hylianShield != 0) &&
+           ((mask & Inventory_EquipmentStackMask(ITEM_TUNIC_GORON)) != 0) == (counts.goronTunic != 0) &&
+           ((mask & Inventory_EquipmentStackMask(ITEM_TUNIC_ZORA)) != 0) == (counts.zoraTunic != 0);
+}
+
+EquipmentCountsSaveData ParseEquipmentCounts(const nlohmann::json& base) {
+    if (!base.contains("data") || !base.at("data").is_object() ||
+        !base.at("data").contains("inventory") || !base.at("data").at("inventory").is_object()) {
+        throw ConfigRefusal("Base v5 inventory is missing.");
+    }
+    const auto& inventory = base.at("data").at("inventory");
+    if (!inventory.contains("equipmentCounts") || !inventory.at("equipmentCounts").is_object() ||
+        inventory.at("equipmentCounts").size() != 4) {
+        throw ConfigRefusal("Base v5 requires four equipment counts.");
+    }
+    const auto& fields = inventory.at("equipmentCounts");
+    const EquipmentCountsSaveData counts = {
+        static_cast<u16>(ConfigInteger(fields, "dekuShield", UINT16_MAX)),
+        static_cast<u16>(ConfigInteger(fields, "hylianShield", UINT16_MAX)),
+        static_cast<u16>(ConfigInteger(fields, "goronTunic", UINT16_MAX)),
+        static_cast<u16>(ConfigInteger(fields, "zoraTunic", UINT16_MAX)),
+    };
+    if (!EquipmentCountsMatch(static_cast<u16>(ConfigInteger(inventory, "equipment", UINT16_MAX)), counts)) {
+        throw ConfigRefusal("Equipment quantities conflict with ownership.");
+    }
+    return counts;
+}
+
+constexpr char equipmentShopRestockSection[] = "equipmentShopRestock";
+constexpr std::array<const char*, EQUIPMENT_SHELF_COUNT> equipmentShopShelfKeys = {
+    "kokiriDekuShield", "kakarikoHylianShield", "marketHylianShield", "goronTunic", "zoraTunic",
+};
+
+std::array<u32, EQUIPMENT_SHELF_COUNT> ParseEquipmentShopRestock(const nlohmann::json& section) {
+    if (ConfigInteger(section, "version", UINT32_MAX) != 1 ||
+        !section.contains("data") || !section.at("data").is_object() ||
+        section.at("data").size() != equipmentShopShelfKeys.size()) {
+        throw ConfigRefusal("Invalid equipment shop restock section.");
+    }
+    const auto& data = section.at("data");
+    std::array<u32, EQUIPMENT_SHELF_COUNT> remaining{};
+    for (size_t shelf = 0; shelf < remaining.size(); ++shelf) {
+        remaining[shelf] = static_cast<u32>(ConfigInteger(data, equipmentShopShelfKeys[shelf],
+                                                         EQUIPMENT_SHOP_RESTOCK_TICKS));
+    }
+    return remaining;
+}
+
+NewGameConfigSaveData PreflightNewGameConfig(const nlohmann::json& file) {
+    if (!file.is_object()) throw ConfigRefusal("Save root must be an object.");
+    if (!file.contains("sections") || !file.at("sections").is_object())
+        throw ConfigRefusal("Save sections must be an object.");
+    const auto& sections = file.at("sections");
+    if (sections.contains("base") && ConfigInteger(sections.at("base"), "version", UINT32_MAX) == 5) {
+        ParseEquipmentCounts(sections.at("base"));
+    }
+    if (sections.contains(equipmentShopRestockSection)) {
+        ParseEquipmentShopRestock(sections.at(equipmentShopRestockSection));
+    }
+    if (!sections.contains("newGameConfig")) {
+        if (sections.contains("progressionInsurance"))
+            throw ConfigRefusal("Progression Insurance requires an owning new-game configuration.");
+        return {}; // Legacy: never infer selections from CVars/payloads.
+    }
+    auto c = ParseNewGameConfig(sections.at("newGameConfig"));
+    const bool insuranceEnabled = ProgressionInsurance_ConfigEnabled(&c);
+    if (insuranceEnabled != sections.contains("progressionInsurance"))
+        throw ConfigRefusal("Progression Insurance data conflicts with the locked shop setting.");
+    u8 quest = QUEST_NORMAL;
+    if (file.contains("questId") && ConfigInteger(file, "questId", QUEST_LOCAL_WORLD_SHUFFLE) == QUEST_LOCAL_WORLD_SHUFFLE)
+        quest = QUEST_LOCAL_WORLD_SHUFFLE;
+    else if (file.contains("fileType") && ConfigInteger(file, "fileType", UINT32_MAX) == FILE_TYPE_SAVE_RANDO)
+        quest = QUEST_RANDOMIZER;
+    if (const char* reason = NewGameConfig_Validate(&c, quest)) throw ConfigRefusal(reason);
+    // The existing dungeon prototype cannot coexist with an explicitly Off item selection.
+    if (c.policy == NEW_GAME_CONFIG_LOCKED && quest == QUEST_LOCAL_WORLD_SHUFFLE) {
+        const bool hasItems = c.itemShuffle == NEW_GAME_CONFIG_LOCAL;
+        if (!file.contains("fileType") || ConfigInteger(file, "fileType", UINT32_MAX) != FILE_TYPE_SAVE_VANILLA ||
+            sections.contains("randomizer") || sections.contains("localWorldShuffle") != hasItems)
+            throw ConfigRefusal("Locked Local has contradictory or missing identity/payload data.");
+        const auto data = hasItems
+            ? ParseLockedLocalWorld(sections.at("localWorldShuffle"), NewGameConfig_LocalWorldRules(&c))
+            : nullptr;
+        const auto baseVersion = sections.contains("base") ? ConfigInteger(sections.at("base"), "version", UINT32_MAX) : 0;
+        if ((baseVersion != 4 && baseVersion != 5) ||
+            !sections.at("base").contains("data") || !sections.at("base").at("data").is_object())
+            throw ConfigRefusal("Locked Local requires supported base data.");
+        const auto& base = sections.at("base").at("data");
+        if (!base.contains("isMasterQuest") || !base.at("isMasterQuest").is_boolean() ||
+            (NewGameConfig_IsSkulltulaOnly(&c) && base.at("isMasterQuest").get<bool>() != (c.skulltulaMasterQuest != 0)) ||
+            (!NewGameConfig_UsesEnemyOnlyBaseLayout(&c) &&
+             base.at("isMasterQuest").get<bool>() != (data && data->masterQuest != 0)))
+            throw ConfigRefusal("Local World layout conflicts with base quest data.");
+        if (insuranceEnabled) {
+            const auto history = ParseProgressionInsurance(sections.at("progressionInsurance"));
+            if (!base.contains("eventChkInf") || !base.at("eventChkInf").is_array() ||
+                base.at("eventChkInf").size() <= divingEventWord)
+                throw ConfigRefusal("Missing native Progression Insurance completion data.");
+            const nlohmann::json flags = {{"word", base.at("eventChkInf").at(divingEventWord)}};
+            constexpr auto legacySwordFlag = RAND_INF_OBTAINED_LOST_WOODS_SWORD_CHEST;
+            const bool ownsLegacySword =
+                base.contains("randomizerInf") && base.at("randomizerInf").is_array() &&
+                base.at("randomizerInf").size() > (legacySwordFlag >> 4) &&
+                base.contains("inventory") && base.at("inventory").is_object() &&
+                base.at("inventory").contains("equipment") &&
+                (ConfigInteger({{"word", base.at("randomizerInf").at(legacySwordFlag >> 4)}}, "word", UINT16_MAX) &
+                 (1u << (legacySwordFlag & 15))) &&
+                (ConfigInteger(base.at("inventory"), "equipment", UINT16_MAX) &
+                 OWNED_EQUIP_FLAG(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_KOKIRI));
+            if (!ProgressionInsurance_Validate(data.get(), &history,
+                                               ConfigInteger(flags, "word", UINT16_MAX) & divingEventMask,
+                                               ownsLegacySword))
+                throw ConfigRefusal("Invalid Progression Insurance history.");
+        }
+    } else if (c.policy == NEW_GAME_CONFIG_LOCKED && sections.contains("localWorldShuffle"))
+        throw ConfigRefusal("Locked Off configuration conflicts with a Local World payload.");
+    if (c.policy == NEW_GAME_CONFIG_LOCKED && sections.contains("localDungeonShuffle")) {
+        const auto& s = sections.at("localDungeonShuffle");
+        if (!s.is_object() || !s.contains("data") || !s.at("data").is_object())
+            throw ConfigRefusal("Invalid dependent dungeon shuffle data.");
+        if (quest == QUEST_LOCAL_WORLD_SHUFFLE &&
+            (ConfigInteger(s, "version", UINT32_MAX) != 1 ||
+             ConfigInteger(s.at("data"), "chestCount", LOCAL_DUNGEON_SHUFFLE_MAX_CHESTS) != 0 ||
+             !s.at("data").contains("chests") || !s.at("data").at("chests").is_array() ||
+             !s.at("data").at("chests").empty()))
+            throw ConfigRefusal("Locked Local conflicts with a dungeon shuffle payload.");
+        if (ConfigInteger(s.at("data"), "state", LOCAL_DUNGEON_SHUFFLE_FAILED) != LOCAL_DUNGEON_SHUFFLE_OFF)
+            throw ConfigRefusal("Locked Off configuration conflicts with dungeon shuffle data.");
+    }
+    return c;
+}
+
+void ConfigRefusalPopup(int fileNum, const std::string& reason) {
+    SohGui::RegisterPopup("Save load refused", "Slot " + std::to_string(fileNum + 1) + ": " + reason +
+        "\nThe save was left untouched. Writes to this slot are blocked until a successful reload.");
+}
+}
+
 static void LoadLocalWorldShuffleSection(bool hasNpcPrizes) {
     if (!IS_LOCAL_WORLD_SHUFFLE) return;
     auto& data = gSaveContext.ship.localWorldShuffle;
@@ -213,7 +533,7 @@ static void LoadLocalWorldShuffleSection(bool hasNpcPrizes) {
             SaveManager::Instance->LoadData("", data.npcRepeatPrizes[i]);
         });
     }
-    if (!LocalWorldShuffle_ValidateData(&data)) {
+    if (!LocalWorldShuffle_ValidateData(&data, NewGameConfig_LocalWorldRules(&gSaveContext.ship.newGameConfig))) {
         throw std::runtime_error("Invalid local world shuffle placement data");
     }
 }
@@ -229,7 +549,8 @@ SaveManager::SaveManager() {
     AddLoadFunction("base", 2, LoadBaseVersion2);
     AddLoadFunction("base", 3, LoadBaseVersion3);
     AddLoadFunction("base", 4, LoadBaseVersion4);
-    AddSaveFunction("base", 4, SaveBase, true, SECTION_PARENT_NONE);
+    AddLoadFunction("base", 5, LoadBaseVersion5);
+    AddSaveFunction("base", 5, SaveBase, true, SECTION_PARENT_NONE);
 
     AddLoadFunction("randomizer", 1, LoadRandomizer);
     AddSaveFunction("randomizer", 1, SaveRandomizer, true, SECTION_PARENT_NONE);
@@ -269,6 +590,21 @@ SaveManager::SaveManager() {
         SaveManager::Instance->SaveData("childhoodAdultValue", bank.childhoodAdultValue);
         SaveManager::Instance->SaveData("adultDeposits", bank.adultDeposits);
         SaveManager::Instance->SaveData("flags", bank.flags);
+    }, true, SECTION_PARENT_NONE);
+
+    AddLoadFunction(equipmentShopRestockSection, 1, []() {
+        const auto remaining = ParseEquipmentShopRestock(
+            SaveManager::Instance->saveBlock.at("sections").at(equipmentShopRestockSection));
+        std::copy(remaining.begin(), remaining.end(), gSaveContext.ship.equipmentShopRestock);
+    });
+    AddSaveFunction(equipmentShopRestockSection, 1, [](const SaveContext& snapshot, int, bool) {
+        for (size_t shelf = 0; shelf < equipmentShopShelfKeys.size(); ++shelf) {
+            const u32 remaining = snapshot.ship.equipmentShopRestock[shelf];
+            if (remaining > EQUIPMENT_SHOP_RESTOCK_TICKS) {
+                throw ConfigRefusal("Equipment shop restock time exceeds three days.");
+            }
+            SaveManager::Instance->SaveData(equipmentShopShelfKeys[shelf], remaining);
+        }
     }, true, SECTION_PARENT_NONE);
 
     // Independent per-save state for the optional Expanded Navi Quest Hints enhancement.
@@ -351,6 +687,55 @@ SaveManager::SaveManager() {
         });
     }, true, SECTION_PARENT_NONE);
 
+    // Preflight assigns the validated sections before section-specific loading.
+    AddLoadFunction("newGameConfig", NEW_GAME_CONFIG_VERSION, []() {});
+    AddLoadFunction("newGameConfig", NEW_GAME_CONFIG_VERSION_V2, []() {});
+    AddLoadFunction("newGameConfig", NEW_GAME_CONFIG_VERSION_V3, []() {});
+    AddLoadFunction("newGameConfig", NEW_GAME_CONFIG_VERSION_V4, []() {});
+    AddLoadFunction("newGameConfig", NEW_GAME_CONFIG_VERSION_V5, []() {});
+    AddLoadFunction("progressionInsurance", PROGRESSION_INSURANCE_VERSION, []() {});
+    AddSaveFunction("newGameConfig", NEW_GAME_CONFIG_VERSION, [](const SaveContext& snapshot, int, bool) {
+        const auto& c = snapshot.ship.newGameConfig;
+        auto* sm = SaveManager::Instance;
+        sm->SaveData("policy", c.policy);
+        sm->SaveData("itemShuffle", c.itemShuffle);
+        sm->SaveData("enemyShuffle", c.enemyShuffle);
+        sm->SaveData("bankHylia", c.bankHylia);
+        sm->SaveData("mapMania", c.mapMania);
+        sm->SaveData("itemBackend", c.itemBackend);
+        sm->SaveData("itemRulesVersion", c.itemRulesVersion);
+        sm->SaveData("enemyBackend", c.enemyBackend);
+        sm->SaveData("enemyRulesVersion", c.enemyRulesVersion);
+        const bool enemyOnly = c.sectionVersion >= NEW_GAME_CONFIG_VERSION_V4 &&
+                               !c.itemShuffle && c.enemyShuffle;
+        const bool payloadFree = enemyOnly || NewGameConfig_IsSkulltulaOnly(&c);
+        if (c.sectionVersion == NEW_GAME_CONFIG_VERSION_V5) {
+            sm->SaveData("skulltulaRulesVersion", c.skulltulaRulesVersion);
+            if (NewGameConfig_IsSkulltulaOnly(&c)) {
+                sm->SaveData("skulltulaSeed", c.skulltulaSeed);
+                sm->SaveData("skulltulaMasterQuest", c.skulltulaMasterQuest);
+            }
+        }
+        if (c.sectionVersion >= NEW_GAME_CONFIG_VERSION_V2 && !payloadFree)
+            sm->SaveData("customShopItems", c.customShopItems);
+        if (c.sectionVersion >= NEW_GAME_CONFIG_VERSION_V3 && (!payloadFree || c.requireChildWallet))
+            sm->SaveData("requireChildWallet", c.requireChildWallet);
+        if (enemyOnly) sm->SaveData("enemySeed", c.enemySeed);
+    }, true, SECTION_PARENT_NONE);
+    AddSaveFunction("progressionInsurance", PROGRESSION_INSURANCE_VERSION, [](const SaveContext& snapshot, int, bool) {
+        const auto& history = snapshot.ship.progressionInsurance;
+        auto* sm = SaveManager::Instance;
+        sm->SaveData("daruniaRewardClaimed", history.daruniaRewardClaimed);
+        sm->SaveArray("events", history.eventCount, [&](size_t i) {
+            sm->SaveStruct("", [&]() {
+                const auto& event = history.events[i];
+                sm->SaveData("checkId", event.checkId);
+                sm->SaveData("stepId", event.stepId);
+                sm->SaveData("kind", event.kind);
+            });
+        });
+    }, true, SECTION_PARENT_NONE);
+
     AddInitFunction(InitFileImpl);
 
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnExitGame>(
@@ -360,6 +745,7 @@ SaveManager::SaveManager() {
 
     for (SaveFileMetaInfo& info : fileMetaInfo) {
         info.valid = false;
+        info.configBlocked = false;
         info.deaths = 0;
         for (int i = 0; i < ARRAY_COUNT(info.playerName); i++) {
             info.playerName[i] = '\0';
@@ -792,6 +1178,17 @@ void SaveManager::StartupCheckAndInitMeta(int fileNum) {
             return;
         }
     }
+    NewGameConfigSaveData config{};
+    try {
+        config = PreflightNewGameConfig(metaSaveBlock);
+    } catch (const std::exception& e) {
+        configWriteBlocked[fileNum] = true;
+        fileMetaInfo[fileNum] = {}; // A refused occupied slot still needs safe display metadata.
+        fileMetaInfo[fileNum].valid = true; // Never advertise this file as an empty creation slot.
+        fileMetaInfo[fileNum].configBlocked = true;
+        ConfigRefusalPopup(fileNum, e.what());
+        return;
+    }
     if (!metaSaveBlock.contains("version")) {
         SPDLOG_ERROR("Save at {} contains no version", fileName.string());
         assert(false);
@@ -893,7 +1290,12 @@ void SaveManager::StartupCheckAndInitMeta(int fileNum) {
         fileMetaInfo[fileNum].randoSave = isRando;
         fileMetaInfo[fileNum].localWorldShuffle = metaSaveBlock.value("questId", -1) == QUEST_LOCAL_WORLD_SHUFFLE;
         fileMetaInfo[fileNum].localWorldSeedRating = LOCAL_WORLD_RATING_UNKNOWN;
-        if (fileMetaInfo[fileNum].localWorldShuffle) {
+        const bool enemyOnly = config.sectionVersion >= NEW_GAME_CONFIG_VERSION_V4 && !config.itemShuffle;
+        if (fileMetaInfo[fileNum].localWorldShuffle && enemyOnly &&
+            (config.enemyRulesVersion >= NEW_GAME_HYBRID_ENEMY_RULES_V35 || NewGameConfig_IsSkulltulaOnly(&config))) {
+            fileMetaInfo[fileNum].localWorldSeedRating = LOCAL_WORLD_RATING_STANDARD;
+        }
+        if (fileMetaInfo[fileNum].localWorldShuffle && !enemyOnly) {
             const auto& section = sections.at("localWorldShuffle");
             const int localVersion = section.at("version").get<int>();
             if (isRando || (localVersion != 3 && localVersion != LOCAL_WORLD_SHUFFLE_VERSION)) {
@@ -928,7 +1330,7 @@ void SaveManager::StartupCheckAndInitMeta(int fileNum) {
                 placements[i].at("childAccessible").get_to(data->placements[i].childAccessible);
                 placements[i].at("adultAccessible").get_to(data->placements[i].adultAccessible);
             }
-            if (!LocalWorldShuffle_ValidateData(data.get())) {
+            if (!LocalWorldShuffle_ValidateData(data.get(), NewGameConfig_LocalWorldRules(&config))) {
                 throw std::runtime_error("Invalid local world shuffle table");
             }
             fileMetaInfo[fileNum].requiresMasterQuest = data->masterQuest;
@@ -972,6 +1374,7 @@ void SaveManager::StartupCheckAndInitMeta(int fileNum) {
 }
 
 void SaveManager::InitMeta(int fileNum) {
+    fileMetaInfo[fileNum].configBlocked = configWriteBlocked[fileNum];
     fileMetaInfo[fileNum].valid = true;
     fileMetaInfo[fileNum].deaths = gSaveContext.deaths;
     for (int i = 0; i < ARRAY_COUNT(fileMetaInfo[fileNum].playerName); i++) {
@@ -1011,7 +1414,10 @@ void SaveManager::InitMeta(int fileNum) {
     fileMetaInfo[fileNum].randoSave = IS_RANDO;
     fileMetaInfo[fileNum].localWorldShuffle = IS_LOCAL_WORLD_SHUFFLE;
     fileMetaInfo[fileNum].localWorldSeedRating = IS_LOCAL_WORLD_SHUFFLE
-        ? gSaveContext.ship.localWorldShuffle.seedRating : LOCAL_WORLD_RATING_UNKNOWN;
+        ? (gSaveContext.ship.newGameConfig.enemyRulesVersion >= NEW_GAME_HYBRID_ENEMY_RULES_V35 &&
+           NewGameConfig_UsesEnemyOnlyBaseLayout(&gSaveContext.ship.newGameConfig)
+               ? LOCAL_WORLD_RATING_STANDARD : gSaveContext.ship.localWorldShuffle.seedRating)
+        : LOCAL_WORLD_RATING_UNKNOWN;
     // If the file is marked as a Master Quest file or if we're randomized and have at least one master quest dungeon,
     // we need the mq otr.
     fileMetaInfo[fileNum].requiresMasterQuest =
@@ -1042,9 +1448,15 @@ void SaveManager::InitFileImpl(bool isDebug) {
     } else {
         InitFileNormal();
     }
+    Inventory_InitEquipmentCounts(&gSaveContext);
+    std::fill_n(gSaveContext.ship.equipmentShopRestock, EQUIPMENT_SHELF_COUNT, 0);
 }
 
 void SaveManager::InitFileNormal() {
+    gSaveContext.ship.goronSecondaryStages = 0;
+    std::fill(std::begin(gSaveContext.ship.collectedSmallKeys), std::end(gSaveContext.ship.collectedSmallKeys), 0);
+    gSaveContext.ship.newGameConfig = {};
+    gSaveContext.ship.progressionInsurance = {};
     gSaveContext.ship.bankHylia = {};
     gSaveContext.ship.localDungeonShuffle = {};
     gSaveContext.ship.localWorldShuffle = {};
@@ -1459,75 +1871,178 @@ void SaveManager::InitFileMaxed() {
 
 // Threaded SaveFile takes copy of gSaveContext for local unmodified storage
 
-void SaveManager::SaveFileThreaded(int fileNum, const SaveContext& saveContext, int sectionID) {
+bool SaveManager::SaveFileThreaded(int fileNum, const SaveContext& saveContext, int sectionID, uint64_t generation,
+                                   bool createOnly, std::string* error) {
     std::lock_guard<std::mutex> guard(saveMtx);
+    auto fail = [&](const std::string& reason) { if (error) *error = reason; return false; };
+    if (fileNum < 0 || fileNum >= MaxFiles || configWriteBlocked[fileNum] ||
+        generation != loadGeneration[fileNum].load()) return fail("Slot is protected or the snapshot is stale.");
+    if (createOnly && (sectionID != SECTION_ID_BASE || saveContext.fileNum != fileNum ||
+                       std::filesystem::exists(GetFileName(fileNum))))
+        return fail("Create-only save requires the matching empty slot and a full snapshot.");
+    // Recheck the actual destination before any mutation, including partial saves.
+    try {
+        if (std::filesystem::exists(GetFileName(fileNum))) {
+            std::ifstream existing(GetFileName(fileNum));
+            nlohmann::json disk;
+            existing >> disk;
+            const auto persisted = PreflightNewGameConfig(disk);
+            if (persisted.policy == NEW_GAME_CONFIG_LOCKED &&
+                !ConfigsEqual(persisted, saveContext.ship.newGameConfig))
+                throw ConfigRefusal("A locked save configuration cannot be changed.");
+            if (NewGameConfig_UsesEnemyOnlyBaseLayout(&persisted) &&
+                disk.at("sections").at("base").at("data").at("isMasterQuest").get<bool>() !=
+                    (saveContext.ship.localWorldShuffle.masterQuest != 0))
+                throw ConfigRefusal("A locked enemy-only layout cannot be changed.");
+        }
+        if (const char* reason = NewGameConfig_ValidateForSave(&saveContext))
+            throw ConfigRefusal(reason);
+        if (createOnly && saveContext.ship.quest.id == QUEST_LOCAL_WORLD_SHUFFLE &&
+            (saveContext.ship.newGameConfig.policy == NEW_GAME_CONFIG_LEGACY ||
+             saveContext.ship.newGameConfig.itemShuffle == NEW_GAME_CONFIG_LOCAL) &&
+            !LocalWorldShuffle_ValidateData(&saveContext.ship.localWorldShuffle,
+                                           NewGameConfig_LocalWorldRules(&saveContext.ship.newGameConfig)))
+            throw ConfigRefusal("The creation snapshot has invalid Local World data.");
+        if (saveContext.ship.newGameConfig.policy == NEW_GAME_CONFIG_LOCKED &&
+            saveContext.ship.localDungeonShuffle.state != LOCAL_DUNGEON_SHUFFLE_OFF)
+            throw ConfigRefusal("Locked configuration conflicts with a dungeon shuffle payload.");
+    } catch (const std::exception& e) {
+        if (!createOnly) configWriteBlocked[fileNum] = true;
+        SPDLOG_ERROR("Save blocked for slot {}: {}", fileNum, e.what());
+        return fail(e.what());
+    }
     SPDLOG_INFO("Save File - fileNum: {}", fileNum);
-    // Needed for first time save, hasn't changed in forever anyway
-    saveBlock["version"] = 1;
-    auto& sections = saveBlock["sections"];
-    // A fresh file has no sections yet. Key-based erase() requires an object,
-    // so initialize the container before removing stale quest-specific sections.
-    if (sections.is_null()) {
-        sections = nlohmann::json::object();
-    }
-    if (saveContext.ship.quest.id == QUEST_LOCAL_WORLD_SHUFFLE) {
-        saveBlock["questId"] = QUEST_LOCAL_WORLD_SHUFFLE;
-        sections.erase("randomizer");
-    } else {
-        saveBlock.erase("questId");
-        sections.erase("localWorldShuffle");
-    }
-    if (saveContext.ship.quest.id == QUEST_RANDOMIZER) {
-        saveBlock["fileType"] = FILE_TYPE_SAVE_RANDO;
-    } else {
-        saveBlock["fileType"] = FILE_TYPE_SAVE_VANILLA;
-    }
-    if (sectionID == SECTION_ID_BASE) {
-        for (auto& sectionHandlerPair : sectionSaveHandlers) {
-            auto& saveFuncInfo = sectionHandlerPair.second;
-            // Don't call SaveFuncs for sections that aren't tied to game save
-            if (!saveFuncInfo.saveWithBase || (saveFuncInfo.name == "randomizer" && saveContext.ship.quest.id != QUEST_RANDOMIZER) ||
-                (saveFuncInfo.name == "localWorldShuffle" && saveContext.ship.quest.id != QUEST_LOCAL_WORLD_SHUFFLE)) {
-                continue;
+    auto previousBlock = saveBlock;
+    try {
+        if (createOnly) saveBlock = nlohmann::json::object();
+        // Needed for first time save, hasn't changed in forever anyway
+        saveBlock["version"] = 1;
+        auto& sections = saveBlock["sections"];
+        // A fresh file has no sections yet. Key-based erase() requires an object,
+        // so initialize the container before removing stale quest-specific sections.
+        if (sections.is_null()) {
+            sections = nlohmann::json::object();
+        }
+        if (saveContext.ship.quest.id == QUEST_LOCAL_WORLD_SHUFFLE) {
+            saveBlock["questId"] = QUEST_LOCAL_WORLD_SHUFFLE;
+            sections.erase("randomizer");
+            if (saveContext.ship.newGameConfig.policy == NEW_GAME_CONFIG_LOCKED &&
+                saveContext.ship.newGameConfig.itemShuffle == NEW_GAME_CONFIG_OFF)
+                sections.erase("localWorldShuffle");
+        } else {
+            saveBlock.erase("questId");
+            sections.erase("localWorldShuffle");
+        }
+        if (saveContext.ship.quest.id == QUEST_RANDOMIZER) {
+            saveBlock["fileType"] = FILE_TYPE_SAVE_RANDO;
+        } else {
+            saveBlock["fileType"] = FILE_TYPE_SAVE_VANILLA;
+        }
+        const bool insuranceEnabled = ProgressionInsurance_ConfigEnabled(&saveContext.ship.newGameConfig);
+        if (insuranceEnabled &&
+            !ProgressionInsurance_Validate(&saveContext.ship.localWorldShuffle, &saveContext.ship.progressionInsurance,
+                                           saveContext.eventChkInf[divingEventWord] & divingEventMask,
+                                           ProgressionInsurance_OwnsLegacyTheaterSword(&saveContext)))
+            throw ConfigRefusal("Invalid Progression Insurance snapshot.");
+        if (!insuranceEnabled) sections.erase("progressionInsurance");
+        if (saveContext.ship.newGameConfig.policy == NEW_GAME_CONFIG_LEGACY) sections.erase("newGameConfig");
+        if (sectionID != SECTION_ID_BASE && sectionSaveHandlers.at(sectionID).name == "progressionInsurance")
+            return false; // Receipt history is only meaningful in the same snapshot as the inventory and native flags.
+        if (sectionID != SECTION_ID_BASE && sectionSaveHandlers.at(sectionID).name == "newGameConfig" &&
+            saveContext.ship.newGameConfig.policy == NEW_GAME_CONFIG_LEGACY) return true;
+        if (sectionID == SECTION_ID_BASE) {
+            const auto& timers = saveContext.ship.equipmentShopRestock;
+            const bool hasEquipmentCooldown = std::any_of(std::begin(timers), std::end(timers),
+                                                          [](u32 remaining) { return remaining != 0; });
+            if (!hasEquipmentCooldown) sections.erase(equipmentShopRestockSection);
+            for (auto& sectionHandlerPair : sectionSaveHandlers) {
+                auto& saveFuncInfo = sectionHandlerPair.second;
+                // Don't call SaveFuncs for sections that aren't tied to game save
+                if (!saveFuncInfo.saveWithBase ||
+                    (saveFuncInfo.name == "progressionInsurance" && !insuranceEnabled) ||
+                    (saveFuncInfo.name == equipmentShopRestockSection && !hasEquipmentCooldown) ||
+                    (saveFuncInfo.name == "newGameConfig" && saveContext.ship.newGameConfig.policy == NEW_GAME_CONFIG_LEGACY) ||
+                    (saveFuncInfo.name == "randomizer" && saveContext.ship.quest.id != QUEST_RANDOMIZER) ||
+                    (saveFuncInfo.name == "localWorldShuffle" &&
+                     (saveContext.ship.quest.id != QUEST_LOCAL_WORLD_SHUFFLE ||
+                      (saveContext.ship.newGameConfig.policy == NEW_GAME_CONFIG_LOCKED &&
+                       saveContext.ship.newGameConfig.itemShuffle == NEW_GAME_CONFIG_OFF)))) {
+                    continue;
+                }
+                nlohmann::json& sectionBlock = saveBlock["sections"][saveFuncInfo.name];
+                sectionBlock["version"] = sectionHandlerPair.second.version;
+                if (saveFuncInfo.name == "newGameConfig") {
+                    const u8 version = saveContext.ship.newGameConfig.sectionVersion;
+                    sectionBlock["version"] = version ? version : NEW_GAME_CONFIG_VERSION;
+                    sectionBlock["data"] = nlohmann::json::object();
+                }
+                // If any save file is loaded for medatata, or a spoiler log is loaded (not sure which at this point), there
+                // is still data in the "randomizer" section This clears the randomizer data block if and only if the
+                // section being called is "randomizer" and the current save file is not a randomizer save file.
+
+                currentJsonContext = &sectionBlock["data"];
+                sectionHandlerPair.second.func(saveContext, sectionID, true);
             }
-            nlohmann::json& sectionBlock = saveBlock["sections"][saveFuncInfo.name];
-            sectionBlock["version"] = sectionHandlerPair.second.version;
-            // If any save file is loaded for medatata, or a spoiler log is loaded (not sure which at this point), there
-            // is still data in the "randomizer" section This clears the randomizer data block if and only if the
-            // section being called is "randomizer" and the current save file is not a randomizer save file.
-
+        } else {
+            SaveFuncInfo svi = sectionSaveHandlers.find(sectionID)->second;
+            auto& sectionName = svi.name;
+            if (sectionName == equipmentShopRestockSection) return false;
+            auto sectionVersion = svi.version;
+            // If section has a parentSection, it is a subsection. Load parentSection version and set sectionBlock to parent
+            // string
+            if (svi.parentSection != -1 && svi.parentSection < sectionIndex) {
+                auto parentSvi = sectionSaveHandlers.find(svi.parentSection)->second;
+                sectionName = parentSvi.name;
+                sectionVersion = parentSvi.version;
+            }
+            nlohmann::json& sectionBlock = saveBlock["sections"][sectionName];
+            sectionBlock["version"] = sectionVersion;
             currentJsonContext = &sectionBlock["data"];
-            sectionHandlerPair.second.func(saveContext, sectionID, true);
+            svi.func(saveContext, sectionID, false);
         }
-    } else {
-        SaveFuncInfo svi = sectionSaveHandlers.find(sectionID)->second;
-        auto& sectionName = svi.name;
-        auto sectionVersion = svi.version;
-        // If section has a parentSection, it is a subsection. Load parentSection version and set sectionBlock to parent
-        // string
-        if (svi.parentSection != -1 && svi.parentSection < sectionIndex) {
-            auto parentSvi = sectionSaveHandlers.find(svi.parentSection)->second;
-            sectionName = parentSvi.name;
-            sectionVersion = parentSvi.version;
+
+        if (!WriteFileSafely(GetFileName(fileNum), GetFileTempName(fileNum), saveBlock.dump(1), createOnly)) {
+            saveBlock = std::move(previousBlock);
+            currentJsonContext = nullptr;
+            return fail("The complete save could not be published. The previous file was not replaced.");
         }
-        nlohmann::json& sectionBlock = saveBlock["sections"][sectionName];
-        sectionBlock["version"] = sectionVersion;
-        currentJsonContext = &sectionBlock["data"];
-        svi.func(saveContext, sectionID, false);
+    } catch (const std::exception& e) {
+        saveBlock = std::move(previousBlock);
+        currentJsonContext = nullptr;
+        return fail(e.what());
     }
-
-    if (!WriteFileSafely(GetFileName(fileNum), GetFileTempName(fileNum), saveBlock.dump(1))) {
-        return;
+    // Publication is irreversible success. A notification error must not invite an overwrite retry.
+    if (createOnly) gSaveContext = saveContext;
+    try {
+        InitMeta(fileNum);
+        GameInteractor::Instance->ExecuteHooks<GameInteractor::OnSaveFile>(fileNum, sectionID);
+    } catch (const std::exception& e) {
+        SPDLOG_ERROR("Save committed, but notification failed: {}", e.what());
     }
-
-    InitMeta(fileNum);
-    GameInteractor::Instance->ExecuteHooks<GameInteractor::OnSaveFile>(fileNum, sectionID);
     SPDLOG_INFO("Save File Finish - fileNum: {}", fileNum);
+    return true;
+}
+
+bool SaveManager::CreateFileFromSnapshot(int fileNum, const SaveContext& snapshot, std::string& error) {
+    error.clear();
+    if (fileNum < 0 || fileNum >= MaxFiles) { error = "Invalid creation slot."; return false; }
+    auto immutable = std::make_unique<SaveContext>(snapshot);
+    ThreadPoolWait(); // Never wait while holding saveMtx.
+    try {
+        return SaveFileThreaded(fileNum, *immutable, SECTION_ID_BASE, loadGeneration[fileNum].load(), true, &error);
+    } catch (const std::exception& e) {
+        error = e.what();
+        return false;
+    }
 }
 
 // SaveSection creates a copy of gSaveContext to prevent mid-save data modification, and passes its reference to
 // SaveFileThreaded This should never be called with threaded == false except during file creation
 void SaveManager::SaveSection(int fileNum, int sectionID, bool threaded) {
+    if (ProgressionInsurance_WorldGrantInProgress() || LocalWorldShuffle_EquipmentGrantInProgress() ||
+        Inventory_EquipmentPurchaseInProgress()) return;
+    if (fileNum < 0 || fileNum >= MaxFiles || configWriteBlocked[fileNum]) return;
+    const uint64_t generation = loadGeneration[fileNum].load();
     // Don't save in Boss rush.
     if (fileNum == 0xFF || fileNum == 0xFE) {
         return;
@@ -1541,9 +2056,9 @@ void SaveManager::SaveSection(int fileNum, int sectionID, bool threaded) {
     auto saveContext = std::make_shared<SaveContext>(gSaveContext);
     if (threaded) {
         smThreadPool->detach_task(
-            [this, fileNum, saveContext, sectionID] { SaveFileThreaded(fileNum, *saveContext, sectionID); });
+            [this, fileNum, saveContext, sectionID, generation] { SaveFileThreaded(fileNum, *saveContext, sectionID, generation); });
     } else {
-        SaveFileThreaded(fileNum, *saveContext, sectionID);
+        SaveFileThreaded(fileNum, *saveContext, sectionID, generation);
     }
 }
 
@@ -1564,12 +2079,14 @@ void SaveManager::SaveGlobal() {
     WriteFileSafely(sGlobalPath, sSavePath / std::string("global.temp"), globalBlock.dump(1));
 }
 
-void SaveManager::LoadFile(int fileNum) {
+bool SaveManager::LoadFile(int fileNum) {
     std::lock_guard<std::mutex> guard(saveMtx);
+    if (fileNum < 0 || fileNum >= MaxFiles) return false;
+    ++loadGeneration[fileNum]; // Invalidate snapshots queued before this load, even if it later succeeds.
+    const auto previous = std::make_unique<SaveContext>(gSaveContext);
+    const auto previousBlock = saveBlock;
     SPDLOG_INFO("Load File - fileNum: {}", fileNum);
     std::filesystem::path fileName = GetFileName(fileNum);
-    assert(std::filesystem::exists(fileName));
-    InitFile(false);
 
     std::ifstream input(fileName);
 
@@ -1577,13 +2094,26 @@ void SaveManager::LoadFile(int fileNum) {
         saveBlock = nlohmann::json::object();
         input >> saveBlock;
         input.close();
+        const auto config = PreflightNewGameConfig(saveBlock);
+        InitFile(false); // Refuse unsupported configuration before any initialization callback.
+        gSaveContext.ship.newGameConfig = config;
+        if (ProgressionInsurance_ConfigEnabled(&config)) {
+            gSaveContext.ship.progressionInsurance =
+                ParseProgressionInsurance(saveBlock.at("sections").at("progressionInsurance"));
+        }
         if (!saveBlock.contains("version")) {
             SPDLOG_ERROR("Save at {} contains no version", fileName.string());
-            assert(false);
+            throw ConfigRefusal("Save has no supported outer version.");
         }
         const bool isLocalWorld = saveBlock.value("questId", -1) == QUEST_LOCAL_WORLD_SHUFFLE;
-        if (isLocalWorld) {
-            gSaveContext.ship.quest.id = QUEST_LOCAL_WORLD_SHUFFLE;
+        const bool hasLocalItems = isLocalWorld &&
+            (config.policy == NEW_GAME_CONFIG_LEGACY || config.itemShuffle == NEW_GAME_CONFIG_LOCAL);
+        if (isLocalWorld) gSaveContext.ship.quest.id = QUEST_LOCAL_WORLD_SHUFFLE;
+        if (isLocalWorld && NewGameConfig_UsesEnemyOnlyBaseLayout(&config)) {
+            gSaveContext.ship.localWorldShuffle.masterQuest =
+                saveBlock.at("sections").at("base").at("data").at("isMasterQuest").get<bool>();
+        }
+        if (hasLocalItems) {
             const int localVersion = saveBlock["sections"].contains("localWorldShuffle") ?
                 saveBlock["sections"]["localWorldShuffle"].value("version", 0) : 0;
             if (localVersion != 3 && localVersion != LOCAL_WORLD_SHUFFLE_VERSION) {
@@ -1616,8 +2146,7 @@ void SaveManager::LoadFile(int fileNum) {
                         // TODO report in a more noticeable manner
                         SPDLOG_ERROR("Save {} contains section {} with an unloadable version {}",
                                      GetFileName(fileNum).string(), sectionName, sectionVersion);
-                        assert(false);
-                        continue;
+                        throw ConfigRefusal("Save section version is unsupported.");
                     }
                     currentJsonContext = &block.value()["data"];
                     if (currentJsonContext->empty()) {
@@ -1629,33 +2158,40 @@ void SaveManager::LoadFile(int fileNum) {
             default:
                 SPDLOG_ERROR("Unrecognized save version {} in {}", saveBlock["version"].get<int>(),
                              GetFileName(fileNum).string());
-                assert(false);
-                break;
+                throw ConfigRefusal("Save version is unsupported.");
         }
-        if (isLocalWorld) {
-            if (!LocalWorldShuffle_ValidateData(&gSaveContext.ship.localWorldShuffle)) {
+        if (hasLocalItems) {
+            if (!LocalWorldShuffle_ValidateData(&gSaveContext.ship.localWorldShuffle,
+                                               NewGameConfig_LocalWorldRules(&config))) {
                 throw std::runtime_error("Incomplete local world shuffle data");
             }
             gSaveContext.ship.quest.id = QUEST_LOCAL_WORLD_SHUFFLE;
-            gSaveContext.ship.localDungeonShuffle = {};
+            if (gSaveContext.ship.newGameConfig.policy == NEW_GAME_CONFIG_LEGACY)
+                gSaveContext.ship.localDungeonShuffle = {};
         }
+        if (isLocalWorld) gSaveContext.ship.quest.id = QUEST_LOCAL_WORLD_SHUFFLE;
+        const auto& baseSection = saveBlock.at("sections").at("base");
+        if (baseSection.at("version") != 5) {
+            Inventory_InitEquipmentCounts(&gSaveContext);
+        }
+        if (baseSection.at("version") != 5 || !baseSection.at("data").contains("goronSpareKeys")) {
+            GoronKeyRingsShop_ImportLegacy();
+        }
+        if (const char* reason = NewGameConfig_ValidateForSave(&gSaveContext))
+            throw ConfigRefusal(reason);
+        configWriteBlocked[fileNum] = false;
         InitMeta(fileNum);
         GameInteractor::Instance->ExecuteHooks<GameInteractor::OnLoadFile>(fileNum);
-    } catch ([[maybe_unused]] const std::exception& e) {
+        return true;
+    } catch (const std::exception& e) {
         input.close();
-        std::string newFileName =
-            Ship::Context::GetPathRelativeToAppDirectory("Save") +
-            ("/file" + std::to_string(fileNum + 1) + "-" + std::to_string(GetUnixTimestamp()) + ".bak");
-#if defined(__SWITCH__) || defined(__WIIU__)
-        copy_file(fileName.c_str(), newFileName.c_str());
-        std::filesystem::remove(fileName);
-#else
-        std::filesystem::rename(fileName, newFileName);
-#endif
-        SohGui::RegisterPopup("Error loading save file", "A problem occurred loading the save in slot " +
-                                                             std::to_string(fileNum + 1) +
-                                                             ".\nSave file corruption is suspected.\n" +
-                                                             "The file has been renamed to prevent further issues.");
+        configWriteBlocked[fileNum] = true;
+        fileMetaInfo[fileNum].configBlocked = true;
+        gSaveContext = *previous;
+        saveBlock = previousBlock;
+        currentJsonContext = nullptr;
+        ConfigRefusalPopup(fileNum, e.what());
+        return false;
     }
 }
 
@@ -2476,7 +3012,35 @@ void SaveManager::LoadBaseVersion4() {
     SaveManager::Instance->LoadData("maskMemory", gSaveContext.ship.maskMemory);
 }
 
+void SaveManager::LoadBaseVersion5() {
+    LoadBaseVersion4();
+    gSaveContext.ship.equipmentCounts = ParseEquipmentCounts(SaveManager::Instance->saveBlock.at("sections").at("base"));
+    const auto& base = SaveManager::Instance->saveBlock.at("sections").at("base").at("data");
+    if (base.contains("goronSpareKeys")) {
+        const auto& shop = base.at("goronSpareKeys");
+        const auto stages = ConfigInteger(shop, "secondaryStages", 0x11F);
+        if ((stages & 0xE0) != 0) {
+            throw ConfigRefusal("Goron Key Ring stages are invalid.");
+        }
+        gSaveContext.ship.goronSecondaryStages = static_cast<u16>(stages);
+        const auto& keys = shop.at("collected");
+        if (!keys.is_array() || keys.size() != ARRAY_COUNT(gSaveContext.ship.collectedSmallKeys)) {
+            throw ConfigRefusal("Goron spare key counts are invalid.");
+        }
+        for (size_t i = 0; i < keys.size(); ++i) {
+            gSaveContext.ship.collectedSmallKeys[i] =
+                static_cast<u8>(ConfigInteger({{ "count", keys[i] }}, "count", INT8_MAX));
+        }
+    }
+}
+
 void SaveManager::SaveBase(const SaveContext& saveContext, int sectionID, bool fullSave) {
+    SaveManager::Instance->SaveStruct("goronSpareKeys", [&]() {
+        SaveManager::Instance->SaveData("secondaryStages", saveContext.ship.goronSecondaryStages);
+        SaveManager::Instance->SaveArray("collected", ARRAY_COUNT(saveContext.ship.collectedSmallKeys), [&](size_t i) {
+            SaveManager::Instance->SaveData("", saveContext.ship.collectedSmallKeys[i]);
+        });
+    });
     SaveManager::Instance->SaveData("entranceIndex", saveContext.entranceIndex);
     SaveManager::Instance->SaveData("linkAge", saveContext.linkAge);
     SaveManager::Instance->SaveData("cutsceneIndex", saveContext.cutsceneIndex);
@@ -2536,6 +3100,16 @@ void SaveManager::SaveBase(const SaveContext& saveContext, int sectionID, bool f
             SaveManager::Instance->SaveData("", saveContext.inventory.ammo[i]);
         });
         SaveManager::Instance->SaveData("equipment", saveContext.inventory.equipment);
+        const auto& counts = saveContext.ship.equipmentCounts;
+        if (!EquipmentCountsMatch(saveContext.inventory.equipment, counts)) {
+            throw ConfigRefusal("Equipment quantities conflict with ownership.");
+        }
+        SaveManager::Instance->SaveStruct("equipmentCounts", [&]() {
+            SaveManager::Instance->SaveData("dekuShield", counts.dekuShield);
+            SaveManager::Instance->SaveData("hylianShield", counts.hylianShield);
+            SaveManager::Instance->SaveData("goronTunic", counts.goronTunic);
+            SaveManager::Instance->SaveData("zoraTunic", counts.zoraTunic);
+        });
         SaveManager::Instance->SaveData("upgrades", saveContext.inventory.upgrades);
         SaveManager::Instance->SaveData("questItems", saveContext.inventory.questItems);
         SaveManager::Instance->SaveArray(
@@ -2717,21 +3291,46 @@ void SaveManager::LoadStruct(const std::string& name, LoadStructFunc func) {
     }
 }
 
-void SaveManager::CopyZeldaFile(int from, int to) {
-    assert(std::filesystem::exists(GetFileName(from)));
-    DeleteZeldaFile(to);
-#if defined(__WIIU__) || defined(__SWITCH__)
-    copy_file(GetFileName(from).c_str(), GetFileName(to).c_str());
-#else
-    std::filesystem::copy_file(GetFileName(from), GetFileName(to));
-#endif
-    fileMetaInfo[to] = fileMetaInfo[from];
+bool SaveManager::CopyZeldaFile(int from, int to) {
+    ThreadPoolWait();
+    std::lock_guard<std::mutex> guard(saveMtx);
+    if (from < 0 || from >= MaxFiles || to < 0 || to >= MaxFiles || from == to ||
+        configWriteBlocked[from] || configWriteBlocked[to] || fileMetaInfo[to].valid) {
+        return false;
+    }
+
+    try {
+        const auto destination = GetFileName(to);
+        if (std::filesystem::exists(destination)) return false;
+
+        std::ifstream source(GetFileName(from), std::ios::binary | std::ios::ate);
+        const auto size = source.tellg();
+        if (size <= 0) throw std::runtime_error("Source save is missing or empty.");
+        std::string contents(static_cast<size_t>(size), '\0');
+        source.seekg(0);
+        if (!source.read(contents.data(), size)) throw std::runtime_error("Could not read source save.");
+
+        PreflightNewGameConfig(nlohmann::json::parse(contents));
+        // Flush and publish the validated bytes in the same directory, without replacing an occupied slot.
+        if (!WriteFileSafely(destination, GetFileTempName(to), contents, true)) return false;
+
+        fileMetaInfo[to] = fileMetaInfo[from];
+        return true;
+    } catch (const std::exception& error) {
+        SPDLOG_ERROR("Save copy refused for slot {}: {}", from, error.what());
+        return false;
+    }
 }
 
 void SaveManager::DeleteZeldaFile(int fileNum) {
+    ThreadPoolWait();
+    if (fileNum < 0 || fileNum >= MaxFiles) return;
     if (std::filesystem::exists(GetFileName(fileNum))) {
         std::filesystem::remove(GetFileName(fileNum));
     }
+    ++loadGeneration[fileNum]; // An explicit user deletion starts a new slot lifetime.
+    configWriteBlocked[fileNum] = false;
+    fileMetaInfo[fileNum].configBlocked = false;
     fileMetaInfo[fileNum].valid = false;
     fileMetaInfo[fileNum].randoSave = false;
     fileMetaInfo[fileNum].localWorldShuffle = false;
@@ -2987,6 +3586,7 @@ void CopyV0Save(SaveContext_v0& src, SaveContext& dst) {
         dst.inventory.ammo[i] = src.inventory.ammo[i];
     }
     dst.inventory.equipment = src.inventory.equipment;
+    Inventory_InitEquipmentCounts(&dst);
     dst.inventory.upgrades = src.inventory.upgrades;
     dst.inventory.questItems = src.inventory.questItems;
     for (size_t i = 0; i < ARRAY_COUNT(src.inventory.dungeonItems); i++) {
@@ -3115,24 +3715,36 @@ extern "C" void Save_SaveGlobal(void) {
     SaveManager::Instance->SaveGlobal();
 }
 
-extern "C" void Save_LoadFile(void) {
-    // Handle vanilla context reset
-    OTRGlobals::Instance->gRandoContext->GetLogic()->SetContext(nullptr);
-    Rando::Settings::GetInstance()->ClearContext();
-    OTRGlobals::Instance->gRandoContext.reset();
-    OTRGlobals::Instance->gRandoContext = Rando::Context::CreateInstance();
-    OTRGlobals::Instance->gRandoContext->GetLogic()->SetSaveContext(&gSaveContext);
-    Rando::Settings::GetInstance()->AssignContext(OTRGlobals::Instance->gRandoContext);
-    OTRGlobals::Instance->gRandoContext->AddExcludedOptions();
-    SaveManager::Instance->LoadFile(gSaveContext.fileNum);
+extern "C" s32 Save_LoadFile(void) {
+    SaveManager::Instance->ThreadPoolWait();
+    auto context = Rando::Context::GetInstance();
+    // Keep the singleton's identity, but move its entire owned state aside. A
+    // shallow shared_ptr backup would alias the very state being deserialized.
+    auto previousContext = std::make_unique<Rando::Context>(std::move(*context));
+    auto replacement = std::make_unique<Rando::Context>();
+    *context = std::move(*replacement);
+    context->GetLogic()->SetContext(context);
+    context->GetLogic()->SetSaveContext(&gSaveContext);
+    Rando::Settings::GetInstance()->AssignContext(context);
+    context->AddExcludedOptions();
+    if (!SaveManager::Instance->LoadFile(gSaveContext.fileNum)) {
+        context->GetLogic()->SetContext(nullptr);
+        *context = std::move(*previousContext);
+        Rando::Settings::GetInstance()->AssignContext(context);
+        return false;
+    }
+    previousContext->GetLogic()->SetContext(nullptr);
+    return true;
 }
 
 extern "C" SaveFileMetaInfo* Save_GetSaveMetaInfo(int fileNum) {
     return &SaveManager::Instance->fileMetaInfo[fileNum];
 }
 
-extern "C" void Save_CopyFile(int from, int to) {
-    SaveManager::Instance->CopyZeldaFile(from, to);
+extern "C" int Save_CopyFile(int from, int to) {
+    if (SaveManager::Instance->CopyZeldaFile(from, to)) return true;
+    SohGui::RegisterPopup("Save Copy Failed", "The save could not be copied. Choose an empty slot and try again.");
+    return false;
 }
 
 extern "C" void Save_DeleteFile(int fileNum) {

@@ -1,3 +1,5 @@
+#include "soh/Enhancements/Cheats/MoCheatCompatibility.h"
+#include "soh/Enhancements/SkulltulaShuffleRules.h"
 #include "z_en_sw.h"
 #include "objects/object_st/object_st.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
@@ -374,6 +376,12 @@ s32 func_80B0C9F0(EnSw* this, PlayState* play) {
 }
 
 void func_80B0CBE8(EnSw* this, PlayState* play) {
+    // Ranch Gold Skulltulas retain their authored bumper flags when active.
+    if (this->actionFunc == func_80B0D590 && (u16)this->actor.params >> 13 == 1 &&
+        play->sceneNum == SCENE_LON_LON_RANCH && this->actor.scale.x == 0.0f &&
+        SkulltulaShuffle_IsRules2(&gSaveContext.ship.newGameConfig, gSaveContext.ship.quest.id)) {
+        return;
+    }
     if ((((this->actor.params & 0xE000) >> 0xD) > 0) && (this->actionFunc != func_80B0D590)) {
         if (this->unk_392 != 0) {
             this->unk_392--;
@@ -537,25 +545,86 @@ void func_80B0D3AC(EnSw* this, PlayState* play) {
     }
 }
 
+// Rules 1 admits only authored token identities with an advancing room clock
+// and an authored actor in both time headers for its native age.
+static s32 EnSw_ShuffledWindow(EnSw* this, PlayState* play) {
+    const NewGameConfigSaveData* config = &gSaveContext.ship.newGameConfig;
+    const s32 rules2 = SkulltulaShuffle_IsRules2(config, gSaveContext.ship.quest.id);
+    const u16 token = this->actor.params & 0x1FFF;
+    const u8 subtype = (u16)this->actor.params >> 13;
+    if (rules2) {
+        if (!SkulltulaShuffle_IncludesRules2(play->sceneNum, token, LINK_IS_ADULT, subtype)) return -1;
+    } else if (gSaveContext.ship.quest.id != QUEST_LOCAL_WORLD_SHUFFLE ||
+               config->policy != NEW_GAME_CONFIG_LOCKED || config->sectionVersion != NEW_GAME_CONFIG_VERSION_V5 ||
+               config->skulltulaRulesVersion != NEW_GAME_SKULLTULA_RULES_V1 || play->envCtx.timeIncrement <= 0 ||
+               subtype != 2) {
+        return -1;
+    }
+
+    const u8 group = token >> 8;
+    const u8 flag = token & 0xFF;
+    if (!rules2) {
+        switch (play->sceneNum) {
+            case SCENE_ZORAS_RIVER:
+                if (group != 17 || (flag != 1 && flag != 8 && flag != 16)) return -1;
+                break;
+            case SCENE_LAKE_HYLIA:
+                if (group != 18 || (flag != 2 && flag != 4 && flag != 16)) return -1;
+                break;
+            case SCENE_GERUDO_VALLEY:
+                if (group != 19 || (flag != 2 && flag != 4 && flag != 8)) return -1;
+                break;
+            case SCENE_DESERT_COLOSSUS:
+                if (group != 21 || (flag != 4 && flag != 8)) return -1;
+                break;
+            default:
+                return -1;
+        }
+    }
+
+    const u32 seed = config->itemShuffle ? gSaveContext.ship.localWorldShuffle.seed :
+                     config->enemyShuffle ? config->enemySeed : config->skulltulaSeed;
+    // SplitMix64 finalizer on a dedicated, versioned stream. Reject the one
+    // extra value in the 64-bit range before reducing it to three outcomes.
+    u64 stream = (((u64)seed << 16) | token) ^
+                 (rules2 ? 0x519CEB813ADA6A52ULL : 0x6C3B99DC34A0F123ULL);
+    u64 roll;
+    do {
+        stream += 0x9E3779B97F4A7C15ULL;
+        roll = (stream ^ (stream >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        roll = (roll ^ (roll >> 27)) * 0x94D049BB133111EBULL;
+        roll ^= roll >> 31;
+    } while (!rules2 && roll == 0xFFFFFFFFFFFFFFFFULL);
+    return rules2 ? roll & 1 : roll % 3;
+}
+
+static s32 EnSw_WindowContainsTime(s32 window, u16 time) {
+    if (window == 0) return time >= CLOCK_TIME(4, 0) && time < CLOCK_TIME(8, 0);
+    if (window == 1) return time >= CLOCK_TIME(16, 0) && time < CLOCK_TIME(20, 0);
+    return time >= CLOCK_TIME(20, 0) || time < CLOCK_TIME(4, 0);
+}
+
 void func_80B0D590(EnSw* this, PlayState* play) {
     f32 sp2C;
 
-    if (((this->actor.params & 0xE000) >> 0xD) == 2) {
-        if (this->actor.scale.x < 0.0139999995f) {
-            this->collider.elements[0].info.toucherFlags = 0;
-            this->collider.elements[0].info.bumperFlags = 0;
-            this->collider.elements[0].info.ocElemFlags = 0;
+    const u8 subtype = (u16)this->actor.params >> 13;
+    const s32 window = EnSw_ShuffledWindow(this, play);
+    if (subtype == 1 && window >= 0) {
+        Actor_SetScale(&this->actor, EnSw_WindowContainsTime(window, gSaveContext.dayTime) ? 0.02f : 0.0f);
+    } else if (subtype == 2) {
+        const s32 available = window >= 0 ? EnSw_WindowContainsTime(window, gSaveContext.dayTime) :
+                              (!IS_DAY || MoNighttimeSkulltulasEnabled());
+        // Keep the native fade and collision order for unshuffled actors.
+        // Shuffled actors stop offering new combat as soon as their window ends.
+        const s32 collidable = (window < 0 || available) && this->actor.scale.x >= 0.0139999995f;
+        this->collider.elements[0].info.toucherFlags = collidable;
+        this->collider.elements[0].info.bumperFlags = collidable;
+        this->collider.elements[0].info.ocElemFlags = collidable;
+        if (window >= 0 && !available) {
+            this->actor.scale.x = 0.0f;
+        } else {
+            Math_ApproachF(&this->actor.scale.x, available ? 0.02f : 0.0f, 0.2f, 0.01f);
         }
-
-        if (this->actor.scale.x >= 0.0139999995f) {
-            this->collider.elements[0].info.toucherFlags = 1;
-            this->collider.elements[0].info.bumperFlags = 1;
-            this->collider.elements[0].info.ocElemFlags = 1;
-        }
-
-        Math_ApproachF(&this->actor.scale.x,
-                       !IS_DAY || CVarGetInteger(CVAR_ENHANCEMENT("NightGSAlwaysSpawn"), 0) ? 0.02f : 0.0f, 0.2f,
-                       0.01f);
         Actor_SetScale(&this->actor, this->actor.scale.x);
     }
 
@@ -681,7 +750,7 @@ void func_80B0DC7C(EnSw* this, PlayState* play) {
         this->actor.shape.rot.x += 0x1000;
         this->actor.shape.rot.z += 0x1000;
     } else {
-        Item_DropCollectibleRandom(play, NULL, &this->actor.world.pos, 0x30);
+        Item_DropCollectibleRandom(play, NULL, &this->actor.world.pos, 0x30, ITEM_DROP_SOURCE_ENEMY);
         Actor_Kill(&this->actor);
     }
 }

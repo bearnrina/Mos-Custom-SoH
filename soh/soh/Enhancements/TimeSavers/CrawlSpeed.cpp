@@ -11,9 +11,8 @@ extern "C" {
 extern PlayState* gPlayState;
 }
 
-#define CVAR_CRAWL_SPEED_NAME CVAR_ENHANCEMENT("CrawlSpeed")
-#define CVAR_CRAWL_SPEED_DEFAULT 1
-#define CVAR_CRAWL_SPEED_VALUE CVarGetInteger(CVAR_CRAWL_SPEED_NAME, CVAR_CRAWL_SPEED_DEFAULT)
+#include "CrawlSpeed.h"
+
 #define CVAR_GLITCH_AIDING_NAME CVAR_ENHANCEMENT("GlitchAidingCrawlspaces")
 #define CVAR_GLITCH_AIDING_DEFAULT 0
 #define CVAR_GLITCH_AIDING_VALUE CVarGetInteger(CVAR_GLITCH_AIDING_NAME, CVAR_GLITCH_AIDING_DEFAULT)
@@ -25,14 +24,14 @@ extern "C" void ExitCrawlspace(Player* player, PlayState* play) {
     if (player->linearVelocity > 0.0f) {
         // Leaving a crawlspace forwards
         player->actor.shape.rot.y = player->actor.wallYaw + 0x8000;
-        LinkAnimation_Change(play, &player->skelAnime, animExit, ((CVAR_CRAWL_SPEED_VALUE + 1.0f) / 2.0f), 0.0f,
+        LinkAnimation_Change(play, &player->skelAnime, animExit, (1.0f + 0.04f * CrawlSpeedBonus()), 0.0f,
                              Animation_GetLastFrame(animExit), ANIMMODE_ONCE, 0.0f);
         Player_StartAnimMovement(play, player, 0x9D);
         OnePointCutscene_Init(play, 9601, 999, NULL, CAM_ID_MAIN);
     } else {
         // Leaving a crawlspace backwards
         player->actor.shape.rot.y = player->actor.wallYaw;
-        LinkAnimation_Change(play, &player->skelAnime, animEnter, -1.0f * ((CVAR_CRAWL_SPEED_VALUE + 1.0f) / 2.0f),
+        LinkAnimation_Change(play, &player->skelAnime, animEnter, -1.0f * (1.0f + 0.04f * CrawlSpeedBonus()),
                              Animation_GetLastFrame(animEnter), 0.0f, ANIMMODE_ONCE, 0.0f);
         Player_StartAnimMovement(play, player, 0x9D);
         OnePointCutscene_Init(play, 9602, 999, NULL, CAM_ID_MAIN);
@@ -41,8 +40,7 @@ extern "C" void ExitCrawlspace(Player* player, PlayState* play) {
 
 extern "C" void ExitCrawlspaceCS(PlayState* play, Camera* csCam, int16_t actionParameters, int16_t initTimer,
                                  CutsceneCameraPoint* atPoints, CutsceneCameraPoint* eyePoints) {
-    s16 camCrawlTemp = CVAR_CRAWL_SPEED_VALUE;
-    s16 camCrawlTimer = initTimer / camCrawlTemp;
+    s16 camCrawlTimer = static_cast<s16>(initTimer / (1.0f + 0.04f * CrawlSpeedBonus()));
 
     OnePointCutscene_SetCsCamPoints(csCam, actionParameters | 0x1000, camCrawlTimer, atPoints, eyePoints);
 }
@@ -50,17 +48,21 @@ extern "C" void ExitCrawlspaceCS(PlayState* play, Camera* csCam, int16_t actionP
 extern "C" void EnterCrawlspace(Player* player, PlayState* play) {
     LinkAnimationHeader* anim = (LinkAnimationHeader*)gPlayerAnim_link_child_tunnel_start;
 
-    LinkAnimation_Change(play, &player->skelAnime, anim, ((CVAR_CRAWL_SPEED_VALUE + 1.0f) / 2.0f), 0.0f,
+    LinkAnimation_Change(play, &player->skelAnime, anim, (1.0f + 0.04f * CrawlSpeedBonus()), 0.0f,
                          Animation_GetLastFrame(anim), ANIMMODE_ONCE, 0.0f);
 }
 
 extern "C" void IncreaseCrawlSpeed(Player* player, PlayState* play) {
     Input* sControlInput = &play->state.input[0];
-    player->linearVelocity = sControlInput->rel.stick_y * 0.03f * CVAR_CRAWL_SPEED_VALUE;
+    const float stick = sControlInput->rel.stick_y;
+    const float vanilla = stick * 0.03f;
+    const float deflection = std::min(std::abs(stick) / 60.0f, 1.0f);
+    const float bonus = deflection * 0.20f * CrawlSpeedBonus();
+    player->linearVelocity = vanilla + (stick < 0.0f ? -bonus : bonus);
 }
 
 void CrawlSpeed_Register() {
-    bool shouldRegister = CVAR_CRAWL_SPEED_VALUE > 1;
+    bool shouldRegister = CrawlSpeedBonus() > 0;
 
     COND_VB_SHOULD(VB_CRAWL_SPEED_EXIT, shouldRegister, {
         Player* player = GET_PLAYER(gPlayState);
@@ -118,4 +120,4 @@ void CrawlSpeed_Register() {
     });
 }
 
-static RegisterShipInitFunc initFunc(CrawlSpeed_Register, { CVAR_CRAWL_SPEED_NAME });
+static RegisterShipInitFunc initFunc(CrawlSpeed_Register, { CVAR_CRAWL_SPEED_BONUS, CVAR_CRAWL_SPEED_LEGACY });

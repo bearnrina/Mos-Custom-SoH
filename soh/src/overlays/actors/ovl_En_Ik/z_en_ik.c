@@ -7,6 +7,7 @@
 #include "z_en_ik.h"
 #include "scenes/dungeons/jyasinboss/jyasinboss_scene.h"
 #include "objects/object_ik/object_ik.h"
+#include "soh/Enhancements/NewGameConfig.h"
 #include "vt.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -244,7 +245,8 @@ void func_80A74398(Actor* thisx, PlayState* play) {
             (thisx->params != 0 && Flags_GetClear(play, play->roomCtx.curRoom.num) && enemyRandoCCActive)) {
             Actor_Kill(thisx);
         }
-    } else if (thisx->params != 0 && Flags_GetClear(play, play->roomCtx.curRoom.num)) {
+    } else if (thisx->params != 0 && !NEW_GAME_IS_FIELD_POPULATION_ACTOR(thisx, play) &&
+               Flags_GetClear(play, play->roomCtx.curRoom.num)) {
         Actor_Kill(thisx);
     }
 }
@@ -665,7 +667,7 @@ void func_80A75A38(EnIk* this, PlayState* play) {
                 EffectSsDeadDb_Spawn(play, &pos, &sp7C, &sp7C, 100, 0, 255, 255, 255, 255, 0, 0, 255, 1, 9, true);
             }
             if (this->animationTimer == 0) {
-                Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0xB0);
+                Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0xB0, ITEM_DROP_SOURCE_ENEMY);
                 // Don't set flag when Enemy Rando or CrowdControl are on.
                 // Instead Iron Knuckles rely on the "clear room" flag.
                 if (this->switchFlags != 0xFF && !CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemies"), 0) &&
@@ -1448,8 +1450,13 @@ void EnIk_Init(Actor* thisx, PlayState* play) {
     EnIk* this = (EnIk*)thisx;
     s32 flag = this->actor.params & 0xFF00;
 
-    if (((this->actor.params & 0xFF) == 0 && (Flags_GetEventChkInf(EVENTCHKINF_FINISHED_NABOORU_BATTLE))) ||
-        (flag != 0 && Flags_GetSwitch(play, flag >> 8))) {
+    const s32 fieldEncounter = NEW_GAME_IS_FIELD_POPULATION_ACTOR(thisx, play);
+    if (fieldEncounter) {
+        thisx->world.rot.z = thisx->shape.rot.z = 0;
+    }
+    if (!fieldEncounter &&
+        (((this->actor.params & 0xFF) == 0 && Flags_GetEventChkInf(EVENTCHKINF_FINISHED_NABOORU_BATTLE)) ||
+         (flag != 0 && Flags_GetSwitch(play, flag >> 8)))) {
         Actor_Kill(&this->actor);
     } else {
         ActorShape_Init(&this->actor.shape, 0.0f, ActorShadow_DrawCircle, 30.0f);

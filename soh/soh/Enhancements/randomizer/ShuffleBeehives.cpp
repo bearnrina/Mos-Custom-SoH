@@ -42,7 +42,7 @@ void ObjComb_RandomizerChooseItemDrop(ObjComb* objComb, PlayState* play) {
             params = -1;
         }
         if (params >= 0 && !CVarGetInteger(CVAR_ENHANCEMENT("NoRandomDrops"), 0)) {
-            Item_DropCollectible(play, &objComb->actor.world.pos, params);
+            Item_DropCollectibleFromSource(play, &objComb->actor.world.pos, params, ITEM_DROP_SOURCE_CONTAINER);
         }
     }
 }

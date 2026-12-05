@@ -6,6 +6,7 @@
 
 #include "z_door_shutter.h"
 #include "soh/Enhancements/randomizer/SkeletonKeyShop.h"
+#include "soh/Enhancements/randomizer/GoronKeyRingsShop.h"
 #include "overlays/actors/ovl_Boss_Goma/z_boss_goma.h"
 
 #include "objects/object_gnd/object_gnd.h"
@@ -393,8 +394,9 @@ void DoorShutter_Idle(DoorShutter* this, PlayState* play) {
         if (this->unlockTimer != 0) {
             Flags_SetSwitch(play, this->dyna.actor.params & 0x3F);
             if (this->doorType != SHUTTER_BOSS) {
-                if (!SkeletonKeyShop_UnlocksDoors(play)) {
+                if (!SkeletonKeyShop_UnlocksDoors(play) && !GoronKeyRingsShop_UnlocksSmallKeyDoor(play)) {
                     gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex]--;
+                    GoronKeyRingsShop_RecordSpentKey(gSaveContext.mapIndex);
                 }
                 Audio_PlayActorSound2(&this->dyna.actor, NA_SE_EV_CHAIN_KEY_UNLOCK);
                 GameInteractor_ExecuteOnDungeonKeyUsedHooks(gSaveContext.mapIndex);
@@ -414,7 +416,7 @@ void DoorShutter_Idle(DoorShutter* this, PlayState* play) {
                             player->naviTextId = -0x204;
                             return;
                         }
-                    } else if (!SkeletonKeyShop_UnlocksDoors(play) &&
+                    } else if (!SkeletonKeyShop_UnlocksDoors(play) && !GoronKeyRingsShop_UnlocksSmallKeyDoor(play) &&
                                gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex] <= 0) {
                         player->naviTextId = -0x203;
                         return;

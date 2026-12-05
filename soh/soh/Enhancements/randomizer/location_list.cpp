@@ -3,6 +3,7 @@
 #include "z64save.h"
 #include "SeedContext.h"
 #include "dungeon.h"
+#include "ForestSwordQuest.h"
 #include <cassert>
 #include <spdlog/spdlog.h>
 
@@ -1036,6 +1037,14 @@ void Rando::StaticData::InitHashMaps() {
 }
 
 Location* Rando::StaticData::GetLocation(RandomizerCheck locKey) {
+    // Only Local World rules 3 registers this check with its temporary graph.
+    // Keep it outside the global location catalog and Randomizer actor map.
+    if (locKey == RC_LOCAL_WORLD_DEKU_THEATER_CHEST) {
+        static Location theater = Location::Chest(locKey, RCQUEST_BOTH, RCTYPE_STANDARD, RCAREA_LOST_WOODS,
+                                                  ACTOR_EN_BOX, SCENE_GROTTOS, FOREST_SWORD_CHEST_PARAMS, 0x1F,
+                                                  "Local World Deku Theater Chest", RHT_NONE, RG_KOKIRI_SWORD, true);
+        return &theater;
+    }
     return &locationTable[locKey];
 }
 

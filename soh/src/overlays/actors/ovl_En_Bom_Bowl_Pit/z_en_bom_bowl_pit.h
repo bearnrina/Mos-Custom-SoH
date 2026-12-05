@@ -32,7 +32,8 @@ typedef struct EnBomBowlPit {
     /* 0x01C8 */ Vec3f subCamAtMaxVelFrac; // camera at (scales)
     /* 0x01D4 */ Vec3f subCamAtVel; // camera eye (maxsteps)
     /* 0x01E0 */ EnExItem* exItem;
-    /* 0x01E4 */ char unk_1E4[0x3520];
+    /* 0x01E4 */ s16 usePurpleRupeeFallback;
+    /* 0x01E6 */ char unk_1E6[0x351E];
 } EnBomBowlPit; // size = 0x3704
 
 #endif

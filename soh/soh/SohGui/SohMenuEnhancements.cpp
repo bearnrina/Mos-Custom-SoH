@@ -1,9 +1,14 @@
+#include "soh/Enhancements/MoDebugMode.h"
+#include "soh/Enhancements/TimeSavers/CrawlSpeed.h"
+#include "soh/Enhancements/Cheats/MoCheatCompatibility.h"
+#include "UIWidgets.hpp"
 #include "SohMenu.h"
 #include <soh/Enhancements/enhancementTypes.h>
 #include "soh/Enhancements/SwitchAge.h"
 #include "soh/Enhancements/AdultMasks.h"
 #include "soh/Enhancements/BunnyHood.h"
 #include "soh/Enhancements/FileSelectEnhancements.h"
+#include "soh/Enhancements/NewGameConfig.h"
 #include <soh/Enhancements/game-interactor/GameInteractor.h>
 #include <soh/OTRGlobals.h>
 #include <soh/Enhancements/cosmetics/authenticGfxPatches.h>
@@ -29,6 +34,34 @@ extern PlayState* gPlayState;
 static std::string comboboxTooltip = "";
 bool isBetaQuestEnabled = false;
 
+// Normalize on initialization/configuration changes, not on each rendered frame.
+static void NormalizeMoCustomControls() {
+    if (!CVarGetInteger(CVAR_ENHANCEMENT("CUpEquip"), 0)) {
+        return;
+    }
+    const char* conflicts[] = { CVAR_ENHANCEMENT("DpadEquips"),
+                                CVAR_ENHANCEMENT("AssignableTunicsAndBoots"),
+                                CVAR_ENHANCEMENT("NaviOnL") };
+    bool changed[3] = {};
+    bool dirty = false;
+    // Update all values first so nested initialization sees consistent state.
+    for (size_t i = 0; i < 3; ++i) {
+        if (CVarGetInteger(conflicts[i], 0) != 0) {
+            CVarSetInteger(conflicts[i], 0);
+            changed[i] = dirty = true;
+        }
+    }
+    for (size_t i = 0; i < 3; ++i) {
+        if (changed[i]) {
+            // Includes equipment safety hooks and their existing assigned-slot cleanup.
+            ShipInit::Init(conflicts[i]);
+        }
+    }
+    if (dirty) {
+        Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+    }
+}
+
 // Keep CUpEquip as the stored switch so existing presets retain their selection.
 static void MigrateMoCustomControls() {
     if (CVarGetInteger(CVAR_ENHANCEMENT("ChangeEquipmentWithDpad"), -1) != -1) {
@@ -39,9 +72,13 @@ static void MigrateMoCustomControls() {
         CVarClear(CVAR_ENHANCEMENT("ChangeEquipmentWithDpad"));
         Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
     }
+    NormalizeMoCustomControls();
 }
 
-static RegisterShipInitFunc moCustomControlsInit(MigrateMoCustomControls);
+static RegisterShipInitFunc moCustomControlsInit(
+    MigrateMoCustomControls, { CVAR_ENHANCEMENT("CUpEquip"), CVAR_ENHANCEMENT("DpadEquips"),
+                              CVAR_ENHANCEMENT("AssignableTunicsAndBoots"), CVAR_ENHANCEMENT("NaviOnL"),
+                              CVAR_ENHANCEMENT("ChangeEquipmentWithDpad") });
 
 extern "C" {
 void enableBetaQuest() {
@@ -54,8 +91,96 @@ void disableBetaQuest() {
 
 namespace SohGui {
 
+static const std::map<int32_t, const char*> dropModeChoices = {
+    { ITEM_DROP_SOURCE_UNCLASSIFIED, "On (Vanilla)" },
+    { ITEM_DROP_SOURCE_CONTAINER, "Off (Containers)" },
+    { ITEM_DROP_SOURCE_ENEMY, "Off (Enemies)" },
+    { ITEM_DROP_SOURCE_ALL, "Off (All)" },
+};
+
 extern std::shared_ptr<SohMenu> mSohMenu;
 using namespace UIWidgets;
+
+void DrawInputCombination(WidgetInfo& info, Ship::Gui::MenuShortcutDevice device, const char* name) {
+    auto gui = Ship::Context::GetRawInstance()->GetWindow()->GetGui();
+    const auto inputs = name ? gui->GetInputCombination(device, name) : gui->GetMenuShortcut(device);
+    const auto theme = static_cast<Colors>(CVarGetInteger(CVAR_SETTING("Menu.Theme"), Colors::LightBlue));
+    ImGui::PushID(info.name.c_str());
+    ImGui::BeginGroup();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(info.name.c_str(), ImGui::FindRenderedTextEnd(info.name.c_str()));
+    UIWidgets::PushStyleCombobox(theme);
+    ImGui::BeginChild("ButtonCombo", ImVec2(0, ImGui::GetFrameHeightWithSpacing() + 14.0f),
+                      ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+
+    const auto selectInput = [&](const char* popup, auto apply) {
+        if (ImGui::BeginPopup(popup)) {
+            UIWidgets::PushStyleMenuItem();
+            for (int candidate : Ship::Gui::MenuShortcutInputs(device)) {
+                if (std::find(inputs.begin(), inputs.end(), candidate) == inputs.end() &&
+                    ImGui::MenuItem(Ship::Gui::MenuShortcutInputName(device, candidate))) {
+                    apply(candidate);
+                    break;
+                }
+            }
+            UIWidgets::PopStyleMenuItem();
+            ImGui::EndPopup();
+        }
+    };
+
+    auto updated = inputs;
+    for (size_t index = 0; index < inputs.size(); ++index) {
+        ImGui::PushID(inputs[index]);
+        if (index > 0) {
+            ImGui::TextUnformatted("+");
+            ImGui::SameLine();
+        }
+        if (UIWidgets::Button(Ship::Gui::MenuShortcutInputName(device, inputs[index]),
+                   ButtonOptions().Tooltip("Click to remove. Right-click to replace.")
+                       .Color(Colors::Gray).Size(Sizes::Inline))) {
+            updated.erase(updated.begin() + index);
+        }
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+            ImGui::OpenPopup("Replace Input");
+        }
+        selectInput("Replace Input", [&](int candidate) { updated[index] = candidate; });
+        ImGui::PopID();
+        ImGui::SameLine();
+    }
+    if (UIWidgets::Button("+", ButtonOptions().Tooltip("Add an input to the combination")
+                        .Size(Sizes::Inline).Color(theme))) {
+        ImGui::OpenPopup("Add Input");
+    }
+    selectInput("Add Input", [&](int candidate) { updated.push_back(candidate); });
+    ImGui::SameLine();
+    if (name) {
+        if (UIWidgets::Button("Clear", ButtonOptions().Size(Sizes::Inline).Color(theme))) {
+            gui->SetInputCombination(name, {});
+        }
+        ImGui::SameLine();
+    }
+    const bool reset = UIWidgets::Button(ICON_FA_UNDO, ButtonOptions().Tooltip("Reset to default")
+                                 .Size(Sizes::Inline).Color(theme));
+    if (reset) {
+        updated = name ? std::vector<int>{} : Ship::Gui::DefaultMenuShortcut(device);
+    }
+
+    ImGui::EndChild();
+    UIWidgets::PopStyleCombobox();
+    ImGui::EndGroup();
+    ImGui::PopID();
+    if (reset || updated != inputs) {
+        if (name && reset) {
+            CVarClear(name);
+            gui->SaveConsoleVariablesNextFrame();
+        } else if (name) {
+            gui->SetInputCombination(name, updated);
+        } else {
+            gui->SetMenuShortcut(device, updated);
+        }
+    }
+}
+
 
 static std::map<int32_t, const char*> bunnyHoodEffectMap = {
     { BUNNY_HOOD_VANILLA, "Vanilla" },
@@ -267,6 +392,261 @@ void SohMenu::AddMenuEnhancements() {
     // Add Enhancements Menu
     AddMenuEntry("Enhancements", CVAR_SETTING("Menu.EnhancementsSidebarSection"));
 
+    // Keep this first in the Enhancements sidebar; existing sidebar order follows unchanged.
+    AddSidebarEntry("Enhancements", "Mo's Features", 3);
+    WidgetPath moPath = { "Enhancements", "Mo's Features", SECTION_COLUMN_1 };
+
+    // Fixed UI markers only: never bind these to parent CVars or gameplay state.
+    static bool moGhostChecked[4] = { true, true, true, true };
+    const char* moGhostTooltips[4] = {
+        "Mo extends the Speed Modifier to climbing, block pushing, and crawling. "
+        "Configure it in Enhancements > Cheats > Speed Modifier. "
+        "This checkmark identifies the enhancement, not whether the modifier is active.",
+        "Mo integrates individual climbing, block-pushing, and crawling speed settings with the Speed Modifier. "
+        "Configure those speeds in Enhancements > Skips & Speed-ups > Animations. "
+        "This checkmark does not mean the settings are enabled or increased.",
+        "Mo adds Child and Adult music profiles with Shared-track fallback. "
+        "Configure them in Enhancements > Audio Editor using Enable Child/Adult Music and Music Settings For. "
+        "This checkmark does not mean separate music is enabled.",
+        "Mo adds Give All buttons to the Save Editor tabs. Use them in Developer Tools > Save Editor. "
+        "This checkmark identifies the feature; it does not grant items or bypass the editor's restrictions.",
+    };
+    CheckboxOptions moGhostOptions[4];
+    for (size_t i = 0; i < 4; ++i) {
+        moGhostOptions[i].disabled = true;
+        moGhostOptions[i].tooltip = moGhostTooltips[i];
+        moGhostOptions[i].disabledTooltip = moGhostTooltips[i];
+    }
+
+    moPath.column = SECTION_COLUMN_1;
+    AddWidget(moPath, "Player Options", WIDGET_SEPARATOR_TEXT);
+    AddWidget(moPath, "Mo's Custom Controls", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("CUpEquip"))
+        .Options(CheckboxOptions().Tooltip(
+            "Equip items on C-Up. D-pad Up: Navi/first-person view, with custom icons.\n"
+            "Left: swords. Down: boots. Right: shields.\n"
+            "Sword cycling requires standing still with your weapon put away.\n"
+            "Takes priority over Equip Items on D-pad, Assignable Shields, Tunics and Boots, and Answer Navi with L."));
+    AddWidget(moPath, "Faster Swim Boosting", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FasterSwimBoosting"))
+        .Options(CheckboxOptions().Tooltip(
+            "Swim boosting speed is increased. Rapidly press B in water to swim boost."));
+    AddWidget(moPath, "Majora's Mask Jump Flip", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("MoMMJumpFlips"))
+        .PreFunc([](WidgetInfo& info) {
+            info.options->disabled = !ResourceMgr_HasMoJumpFlipAssets();
+        })
+        .Options(CheckboxOptions().DefaultValue(false)
+            .Tooltip("Replaces running-jump animations with Majora's Mask flips. Requires the custom animation assets.")
+            .DisabledTooltip("Install the MM jump animation mod, then restart the game."));
+    AddWidget(moPath, "Speed Modifier", WIDGET_CHECKBOX)
+        .ValuePointer(&moGhostChecked[0])
+        .RaceDisable(false)
+        .Options(moGhostOptions[0]);
+    AddWidget(moPath, "Movement Speed Settings", WIDGET_CHECKBOX)
+        .ValuePointer(&moGhostChecked[1])
+        .RaceDisable(false)
+        .Options(moGhostOptions[1]);
+
+    moPath.column = SECTION_COLUMN_1;
+    AddWidget(moPath, "Enemy Options", WIDGET_SEPARATOR_TEXT);
+    AddWidget(moPath, "Enemy Health", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("MoEnemyHealthPercent"))
+        .Options(ComboboxOptions().ComboMap(moEnemyHealthChoices).DefaultIndex(100).Tooltip(
+            "Sets supported regular enemies' health. 100% is normal. Bosses and minibosses are unaffected. "
+            "Takes effect when enemies spawn."));
+    AddWidget(moPath, "Adjust Boss Speed", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("HyperBosses"))
+        .Options(CheckboxOptions().Tooltip("Enable adjustable speed for bosses."));
+    AddWidget(moPath, "Boss Speed: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
+        .CVar(CVAR_ENHANCEMENT("HyperBossesSpeed"))
+        .PreFunc([](WidgetInfo& info) {
+            info.options->disabled = !CVarGetInteger(CVAR_ENHANCEMENT("HyperBosses"), 0);
+            info.options->disabledTooltip = "Enable Adjust Boss Speed.";
+        })
+        .Options(FloatSliderOptions().Min(1.0f).Max(2.0f).DefaultValue(2.0f).Format("%.2fx").Tooltip(
+            "1.00x is normal speed; 2.00x is double speed."));
+    AddWidget(moPath, "Adjust Enemy Speed", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("HyperEnemies"))
+        .Options(CheckboxOptions().Tooltip("Enable adjustable speed for regular enemies and minibosses."));
+    AddWidget(moPath, "Enemy Speed: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
+        .CVar(CVAR_ENHANCEMENT("HyperEnemiesSpeed"))
+        .PreFunc([](WidgetInfo& info) {
+            info.options->disabled = !CVarGetInteger(CVAR_ENHANCEMENT("HyperEnemies"), 0);
+            info.options->disabledTooltip = "Enable Adjust Enemy Speed.";
+        })
+        .Options(FloatSliderOptions().Min(1.0f).Max(2.0f).DefaultValue(2.0f).Format("%.2fx").Tooltip(
+            "1.00x is normal speed; 2.00x is double speed."));
+
+    moPath.column = SECTION_COLUMN_1;
+    AddWidget(moPath, "Death Consequences", WIDGET_SEPARATOR_TEXT);
+    AddWidget(moPath, "Lose Rupees on Death", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("LoseRupeesOnDeath"))
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Lose all carried rupees when reaching Game Over, including pending rupee changes. "
+            "Fairy revivals do not trigger this penalty."));
+    AddWidget(moPath, "Lose Ammo on Death", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("LoseAmmoOnDeath"))
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Lose all bombs, arrows, Deku Seeds, and Bombchus when reaching Game Over. "
+            "Owned equipment and capacity upgrades are kept. Fairy revivals do not trigger this penalty."));
+    AddWidget(moPath, "Lose Consumables on Death", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("LoseConsumableItemsOnDeath"))
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Lose all Deku Sticks, Deku Nuts, and Magic Beans, and empty every owned bottle when reaching Game Over. "
+            "This includes half milk and Ruto's Letter. Bottles and capacity upgrades are kept. "
+            "Fairy revivals do not trigger this penalty."));
+
+    moPath.column = SECTION_COLUMN_2;
+    AddWidget(moPath, "World Options", WIDGET_SEPARATOR_TEXT);
+    AddWidget(moPath, "Stone of Gossip", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("StoneOfAgonyGossipStones"))
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Read Gossip Stone hints while carrying the Stone of Agony."));
+    AddWidget(moPath, "Breakable Arrow Signs", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("BreakableArrowSigns"))
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Knock arrow signs down with a spin attack. Other sword strikes produce sparks. "
+            "Play Zelda's Lullaby to repair them."));
+
+    moPath.column = SECTION_COLUMN_3;
+    AddWidget(moPath, "Healing Items", WIDGET_SEPARATOR_TEXT);
+    const auto setRecoveryDropDefault = [](WidgetInfo& info) {
+        std::static_pointer_cast<ComboboxOptions>(info.options)->DefaultIndex(Item_GetRecoveryDropMode(info.cVar));
+    };
+    AddWidget(moPath, "Heart Drops", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_HEART_DROP_MODE)
+        .PreFunc(setRecoveryDropDefault)
+        .Options(ComboboxOptions().ComboMap(dropModeChoices));
+    AddWidget(moPath, "Magic Jar Drops", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_MAGIC_DROP_MODE)
+        .PreFunc(setRecoveryDropDefault)
+        .Options(ComboboxOptions().ComboMap(dropModeChoices));
+    AddWidget(moPath, "Recovery Heart", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("HealingRecoveryHeart"))
+        .PreFunc([](WidgetInfo& info) {
+            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingRecoveryHeart"), 0) == 1) {
+                CVarSetInteger(CVAR_ENHANCEMENT("HealingRecoveryHeart"), 0);
+                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+        })
+        .Options(ComboboxOptions().ComboMap(moHealingRecoveryHeartChoices).DefaultIndex(0)
+                     .Tooltip("Sets hearts restored. Vanilla keeps the original effect."));
+    AddWidget(moPath, "Red Potion", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("HealingRedPotion"))
+        .PreFunc([](WidgetInfo& info) {
+            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingRedPotion"), 0) == 7) {
+                CVarSetInteger(CVAR_ENHANCEMENT("HealingRedPotion"), 0);
+                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+        })
+        .Options(ComboboxOptions().ComboMap(moHealingRedPotionChoices).DefaultIndex(0)
+                     .Tooltip("Sets hearts restored. Vanilla keeps the original effect."));
+    AddWidget(moPath, "Blue Potion (Health)", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("HealingBluePotionHealth"))
+        .PreFunc([](WidgetInfo& info) {
+            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingBluePotionHealth"), 0) == 7) {
+                CVarSetInteger(CVAR_ENHANCEMENT("HealingBluePotionHealth"), 0);
+                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+        })
+        .Options(ComboboxOptions().ComboMap(moHealingBluePotionHealthChoices).DefaultIndex(0)
+                     .Tooltip("Sets hearts restored. Vanilla keeps the original effect."));
+    AddWidget(moPath, "Fairy (Bottled/Stray)", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("HealingFairyNormal"))
+        .PreFunc([](WidgetInfo& info) {
+            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingFairyNormal"), 0) == 7) {
+                CVarSetInteger(CVAR_ENHANCEMENT("HealingFairyNormal"), 0);
+                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+        })
+        .Options(ComboboxOptions().ComboMap(moHealingFairyNormalChoices).DefaultIndex(0)
+                     .Tooltip("Sets hearts restored. Vanilla keeps the original effect."));
+    AddWidget(moPath, "Fairy Revival", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("HealingFairyRevive"))
+        .PreFunc([](WidgetInfo& info) {
+            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingFairyRevive"), 0) == 7) {
+                CVarSetInteger(CVAR_ENHANCEMENT("HealingFairyRevive"), 0);
+                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+        })
+        .Options(ComboboxOptions().ComboMap(moHealingFairyReviveChoices).DefaultIndex(0)
+                     .Tooltip("Sets hearts restored. Vanilla keeps the original effect."));
+    AddWidget(moPath, "Milk (Per Serving)", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("HealingMilk"))
+        .PreFunc([](WidgetInfo& info) {
+            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingMilk"), 0) == 5) {
+                CVarSetInteger(CVAR_ENHANCEMENT("HealingMilk"), 0);
+                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+        })
+        .Options(ComboboxOptions().ComboMap(moHealingMilkChoices).DefaultIndex(0)
+                     .Tooltip("Sets hearts restored. Vanilla keeps the original effect."));
+    AddWidget(moPath, "Small Magic Jar", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("HealingMagicJarSmall"))
+        .Options(ComboboxOptions().ComboMap(moHealingMagicJarSmallChoices).DefaultIndex(0)
+                     .Tooltip("Sets magic restored as a percentage of your magic meter. Vanilla keeps the original effect."));
+    AddWidget(moPath, "Large Magic Jar", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("HealingMagicJarLarge"))
+        .Options(ComboboxOptions().ComboMap(moHealingMagicJarLargeChoices).DefaultIndex(0)
+                     .Tooltip("Sets magic restored as a percentage of your magic meter. Vanilla keeps the original effect."));
+    AddWidget(moPath, "Green Potion", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("HealingGreenPotionMagic"))
+        .PreFunc([](WidgetInfo& info) {
+            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingGreenPotionMagic"), 0) == 5) {
+                CVarSetInteger(CVAR_ENHANCEMENT("HealingGreenPotionMagic"), 0);
+                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+        })
+        .Options(ComboboxOptions().ComboMap(moHealingGreenPotionMagicChoices).DefaultIndex(0)
+                     .Tooltip("Sets magic restored as a percentage of your magic meter. Vanilla keeps the original effect."));
+    AddWidget(moPath, "Blue Potion (Magic)", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("HealingBluePotionMagic"))
+        .PreFunc([](WidgetInfo& info) {
+            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingBluePotionMagic"), 0) == 5) {
+                CVarSetInteger(CVAR_ENHANCEMENT("HealingBluePotionMagic"), 0);
+                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+        })
+        .Options(ComboboxOptions().ComboMap(moHealingBluePotionMagicChoices).DefaultIndex(0)
+                     .Tooltip("Sets magic restored as a percentage of your magic meter. Vanilla keeps the original effect."));
+
+    moPath.column = SECTION_COLUMN_3;
+    AddWidget(moPath, "Audio Options", WIDGET_SEPARATOR_TEXT);
+    AddWidget(moPath, "Separate Child/Adult Music", WIDGET_CHECKBOX)
+        .ValuePointer(&moGhostChecked[2])
+        .RaceDisable(false)
+        .Options(moGhostOptions[2]);
+
+    AddWidget(moPath, "Interface Options", WIDGET_SEPARATOR_TEXT);
+    AddWidget(moPath, "Expanded Navi Quest Hints", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("ExpandedNaviQuestHints"))
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Alternate Navi's original progression-aware quest hints with gameplay tips. "
+            "Starts with an original hint on each save; advances after the textbox closes. "
+            "Does not change Randomizer's Rando-Relevant Navi Hints."));
+    AddWidget(moPath, "Cycle HUD with Modifier 2",
+              WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("Modifier2VitalsHudToggle"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Press Modifier 2 to cycle between normal display, hidden status counters, "
+            "and hidden status counters plus buttons."));
+    AddWidget(moPath, "Give All option enabled for Save Editor", WIDGET_CHECKBOX)
+        .ValuePointer(&moGhostChecked[3])
+        .RaceDisable(false)
+        .Options(moGhostOptions[3]);
+
+    AddWidget(moPath, "Fraud Protection", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FraudProtection"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Prevents flag corruption from fraudulent events"));
+    AddWidget(moPath, "Seed Spoiler Protection", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_SETTING("SeedSpoilerProtection"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip("Prevents seed corruption from in-game manipulation"));
+
     // Quality of Life
     WidgetPath path = { "Enhancements", "Quality of Life", SECTION_COLUMN_1 };
     AddSidebarEntry("Enhancements", path.sidebarName, 3);
@@ -320,6 +700,10 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Time of Day", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Nighttime GS Always Spawn", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("NightGSAlwaysSpawn"))
+        .PreFunc([](WidgetInfo& info) {
+            info.options->disabled = MoNighttimeSkulltulasRestricted();
+            info.options->disabledTooltip = "Unavailable while Skulltula Shuffle is enabled.";
+        })
         .Options(CheckboxOptions().Tooltip("Nighttime Skulltulas will spawn during both day and night."));
     AddWidget(path, "Pull Grave During the Day", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DayGravePull"))
@@ -360,8 +744,19 @@ void SohMenu::AddMenuEnhancements() {
 
     path.column = SECTION_COLUMN_2;
     AddWidget(path, "Controls", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Targetable Gold Skulltula", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_CHEAT("GSTargetable"))
+        .Options(CheckboxOptions().Tooltip("Allows Z-Targeting Gold Skulltulas."));
+    AddWidget(path, "Easy Frame Advancing with Pause", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_CHEAT("EasyFrameAdvance"))
+        .Options(CheckboxOptions().Tooltip(
+            "Continue holding START button when unpausing to only advance a single frame and then re-pause."));
     AddWidget(path, "Answer Navi Prompt with L Button", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("NaviOnL"))
+        .PreFunc([](WidgetInfo& info) {
+            info.options->disabled = CVarGetInteger(CVAR_ENHANCEMENT("CUpEquip"), 0) != 0;
+            info.options->disabledTooltip = "Mo's Custom Controls takes priority. Disable it to select this option.";
+        })
         .RaceDisable(false)
         .Options(CheckboxOptions().Tooltip("Speak to Navi with L but enter First-Person Camera with C-Up. Mo's Custom Controls overrides this setting."));
     AddWidget(path, "Don't Require Input for Credits Sequence", WIDGET_CVAR_CHECKBOX)
@@ -420,6 +815,13 @@ void SohMenu::AddMenuEnhancements() {
 
     path.column = SECTION_COLUMN_3;
     AddWidget(path, "Misc", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Unrestricted Items", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_CHEAT("NoRestrictItems"))
+        .Options(CheckboxOptions().Tooltip("Allows you to use any item at any location"));
+    AddWidget(path, "Shield with Two-Handed Weapons", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_CHEAT("ShieldTwoHanded"))
+        .Options(CheckboxOptions().Tooltip(
+            "This allows you to put up your shield with any two-handed weapon in hand except for Deku Sticks."));
     AddWidget(path, "Disable Crit Wiggle", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DisableCritWiggle"))
         .RaceDisable(false)
@@ -456,12 +858,6 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Instant Putaway", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("InstantPutaway"))
         .Options(CheckboxOptions().Tooltip("Allow Link to put items away without having to wait around."));
-    AddWidget(path, "Expanded Navi Quest Hints", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("ExpandedNaviQuestHints"))
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Alternate Navi's original progression-aware quest hints with gameplay tips. "
-            "Starts with an original hint on each save; advances after the textbox closes. "
-            "Does not change Randomizer's Rando-Relevant Navi Hints."));
     AddWidget(path, "Navi Timer Resets on Scene Change", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ResetNaviTimer"))
         .Options(
@@ -638,10 +1034,6 @@ void SohMenu::AddMenuEnhancements() {
         .CVar(CVAR_ENHANCEMENT("SkipSwimDeepEndAnim"))
         .Options(CheckboxOptions().Tooltip("Skips Link's taking breath animation after coming up from water. "
                                            "This setting does not interfere with getting items from underwater."));
-    AddWidget(path, "Faster Swim Boosting", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("FasterSwimBoosting"))
-        .Options(CheckboxOptions().Tooltip(
-            "Swim boosting speed is increased. Rapidly press B in water to swim boost."));
     AddWidget(path, "Empty Bottles Faster", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FasterBottleEmpty"))
         .Options(CheckboxOptions().Tooltip("Speeds up emptying animation when dumping out the contents of a bottle."));
@@ -651,12 +1043,15 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Block Pushing Speed +%d", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("FasterBlockPush"))
         .Options(IntSliderOptions().Min(0).Max(5).DefaultValue(0).Format("+%d"));
-    AddWidget(path, "Crawl Speed %dx", WIDGET_CVAR_SLIDER_INT)
-        .CVar(CVAR_ENHANCEMENT("CrawlSpeed"))
-        .Options(IntSliderOptions().Min(1).Max(5).DefaultValue(1).Format("%dx"));
+    AddWidget(path, "Crawl Speed +%d", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_CRAWL_SPEED_BONUS)
+        .Options(IntSliderOptions().Min(0).Max(CrawlSpeedMaxBonus).DefaultValue(CrawlSpeedLegacyBonus()).Format("+%d"))
+        .PreFunc([](WidgetInfo& info) {
+            std::static_pointer_cast<IntSliderOptions>(info.options)->DefaultValue(CrawlSpeedLegacyBonus());
+        });
     AddWidget(path, "Exclude Glitch-Aiding Crawlspaces", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("GlitchAidingCrawlspaces"))
-        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_ENHANCEMENT("CrawlSpeed"), 0) == 1; })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = CrawlSpeedBonus() == 0; })
         .Options(CheckboxOptions().Tooltip("Don't increase crawl speed when exiting glitch-useful crawlspaces.\n"
                                            "Currently it is only the BOTW crawlspace to a locked door."));
     AddWidget(path, "King Zora Speed: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
@@ -726,14 +1121,6 @@ void SohMenu::AddMenuEnhancements() {
     path.column = SECTION_COLUMN_1;
 
     AddWidget(path, "Mo's Custom Animations", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Majora's Mask Jump Flips", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("MoMMJumpFlips"))
-        .PreFunc([](WidgetInfo& info) {
-            info.options->disabled = !ResourceMgr_HasMoJumpFlipAssets();
-        })
-        .Options(CheckboxOptions().DefaultValue(false)
-            .Tooltip("Replaces running-jump animations with Majora's Mask flips. Requires the custom animation assets.")
-            .DisabledTooltip("Install the MM jump animation mod, then restart the game."));
 
     AddWidget(path, "Mods", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Disable Bomb Billboarding", WIDGET_CVAR_CHECKBOX)
@@ -842,13 +1229,6 @@ void SohMenu::AddMenuEnhancements() {
         .Options(CheckboxOptions().Tooltip(
             "Preserve the minimap visibility state when going between areas rather than default it to \"on\" "
             "when going through loading zones."));
-    AddWidget(path, "Cycle HUD with Modifier 2",
-              WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("Modifier2VitalsHudToggle"))
-        .RaceDisable(false)
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Press Modifier 2 to cycle between normal display, hidden status counters, "
-            "and hidden status counters plus buttons."));
     AddWidget(path, "Visual Stone of Agony", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("VisualAgony"))
         .RaceDisable(false)
@@ -983,30 +1363,12 @@ void SohMenu::AddMenuEnhancements() {
     AddSidebarEntry("Enhancements", path.sidebarName, 3);
     path.column = SECTION_COLUMN_1;
 
-    AddWidget(path, "Stone of Gossip", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("StoneOfAgonyGossipStones"))
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Read Gossip Stone hints while carrying the Stone of Agony."));
-
     AddWidget(path, "Equipment", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Mo's Custom Controls", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("CUpEquip"))
-        .Callback([](WidgetInfo& info) {
-            if (CVarGetInteger(CVAR_ENHANCEMENT("CUpEquip"), 0)) {
-                CVarSetInteger(CVAR_ENHANCEMENT("DpadEquips"), 0);
-            }
-        })
-        .Options(CheckboxOptions().Tooltip(
-            "Equip items on C-Up. D-pad Up: Navi/first-person view, with custom icons.\n"
-            "Left: swords. Down: boots. Right: shields.\n"
-            "Sword cycling requires standing still with your weapon put away.\n"
-            "Cannot be enabled together with Equip Items on D-pad."));
     AddWidget(path, "Equip Items on D-pad", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DpadEquips"))
-        .Callback([](WidgetInfo& info) {
-            if (CVarGetInteger(CVAR_ENHANCEMENT("DpadEquips"), 0)) {
-                CVarSetInteger(CVAR_ENHANCEMENT("CUpEquip"), 0);
-            }
+        .PreFunc([](WidgetInfo& info) {
+            info.options->disabled = CVarGetInteger(CVAR_ENHANCEMENT("CUpEquip"), 0) != 0;
+            info.options->disabledTooltip = "Mo's Custom Controls takes priority. Disable it to select this option.";
         })
         .Options(CheckboxOptions().Tooltip(
             "Equip items and equipment on the D-pad. Cannot be enabled together with Mo's Custom Controls. "
@@ -1018,6 +1380,10 @@ void SohMenu::AddMenuEnhancements() {
                                            "item and pressing the button it's equipped to."));
     AddWidget(path, "Assignable Shields, Tunics and Boots", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("AssignableTunicsAndBoots"))
+        .PreFunc([](WidgetInfo& info) {
+            info.options->disabled = CVarGetInteger(CVAR_ENHANCEMENT("CUpEquip"), 0) != 0;
+            info.options->disabledTooltip = "Mo's Custom Controls takes priority. Disable it to select this option.";
+        })
         .Options(CheckboxOptions().Tooltip("Allows equipping Shields, Tunics and Boots to C-Buttons/D-pad."));
     // TODO: Revist strength toggle, it's currently separate but should probably be locked behind the
     // Equipment toggle settings or be absorbed by it completely.
@@ -1090,6 +1456,17 @@ void SohMenu::AddMenuEnhancements() {
                      .ComboMap(bunnyHoodEffectMap)
                      .Tooltip("Choose faster running or faster running and longer jumps. NPCs ignore the hood.\n"
                               "Randomizer logic requires the seed's Bunny Hood Effect setting."));
+    AddWidget(path, "Speed Multiplier", WIDGET_CVAR_SLIDER_FLOAT)
+        .CVar(CVAR_BUNNY_HOOD_SPEED_NAME)
+        .Callback([](WidgetInfo& info) { CVarSetFloat(info.cVar, Ship_GetBunnyHoodSpeedMultiplier()); })
+        .PreFunc([](WidgetInfo& info) {
+            const bool forced = IS_RANDO && OTRGlobals::Instance->gRandoContext->GetOption(RSK_BUNNY_HOOD).Is(RO_GENERIC_ON);
+            info.options->disabled = forced || CVarGetInteger(CVAR_BUNNY_HOOD_NAME, BUNNY_HOOD_VANILLA) == BUNNY_HOOD_VANILLA;
+            info.options->disabledTooltip = forced ? "This seed uses the original 1.50x effect."
+                                                   : "Enable Bunny Hood Effect to adjust its speed.";
+        })
+        .Options(FloatSliderOptions().Min(1.0f).Max(2.0f).Step(0.05f).DefaultValue(BUNNY_HOOD_SPEED_DEFAULT)
+                     .Format("%.2fx").Tooltip("1.00x is vanilla movement speed. 2.00x doubles the Bunny Hood speed target."));
     AddWidget(path, "Masks Equippable as Adult", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ADULT_MASKS_NAME)
         .PreFunc([](WidgetInfo& info) {
@@ -1125,15 +1502,6 @@ void SohMenu::AddMenuEnhancements() {
 
     path.column = SECTION_COLUMN_2;
     AddWidget(path, "Explosives", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Require Bombchu Bag", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("RequireBombchuBag"))
-        .PreFunc([](WidgetInfo& info) {
-            info.options->disabled = IS_RANDO && GameInteractor::IsSaveLoaded(true);
-            info.options->disabledTooltip = "Randomizer saves use their seed's Bombchu Bag settings.";
-        })
-        .Options(CheckboxOptions().Tooltip(
-            "Requires a Bombchu Bag to carry and use Bombchus and enter Bombchu Bowling. "
-            "Bag upgrades increase capacity."));
     AddWidget(path, "Remote Bombchu", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("RemoteBombchu"))
         .Options(CheckboxOptions().Tooltip("Allows you to control a Bombchu after dropping it.\n"
@@ -1237,65 +1605,6 @@ void SohMenu::AddMenuEnhancements() {
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("BoomerangFirstPerson"), 0); })
         .Options(CheckboxOptions().Tooltip("Aiming with the Boomerang will display a reticle as with the Hookshot."));
 
-    AddWidget(path, "Roc's Feather", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Roc's Feather in Kokiri Shop", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("RocsFeatherInKokiriShop"))
-        .PreFunc([](WidgetInfo& info) {
-            info.options->disabled = IS_RANDO && GameInteractor::IsSaveLoaded(true);
-            info.options->disabledTooltip = "Randomizer saves use their own Roc's Feather and shop settings.";
-        })
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Adds Roc's Feather to the Kokiri Shop for 99 rupees. Equip it to jump as either age."));
-
-    AddWidget(path, "Fishing", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Fishing Pole in Zora Shop", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("FishingPoleInZoraShop"))
-        .PreFunc([](WidgetInfo& info) {
-            info.options->disabled = IS_RANDO && GameInteractor::IsSaveLoaded(true);
-            info.options->disabledTooltip = "Randomizer saves use their own fishing pole and shop settings.";
-        })
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Adds a Fishing Pole to Zora Shop for 200 rupees. You must own one to fish at the Fishing Pond."));
-
-    AddWidget(path, "Wallet", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Require Child's Wallet", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("ForestSwordQuest"))
-        .PreFunc([](WidgetInfo& info) {
-            info.options->disabled = IS_RANDO && GameInteractor::IsSaveLoaded(true);
-            info.options->disabledTooltip = "Randomizer saves use their own item placements and wallets.";
-        })
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Requires finding the Child's Wallet before collecting rupees. Holds up to 99 rupees."));
-    AddWidget(path, "Tycoon Wallet in Market Bazaar", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("TycoonWalletInMarketBazaar"))
-        .PreFunc([](WidgetInfo& info) {
-            info.options->disabled = IS_RANDO && GameInteractor::IsSaveLoaded(true);
-            info.options->disabledTooltip = "Randomizer saves use their own wallet and shop settings.";
-        })
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Adds the Tycoon Wallet to the Market Bazaar for 500 rupees. Holds 999 rupees. "
-            "Requires the Giant's Wallet."));
-
-    AddWidget(path, "Keys", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Key Rings in Goron Shop", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("KeyRingsInGoronShop"))
-        .PreFunc([](WidgetInfo& info) {
-            info.options->disabled = IS_RANDO && GameInteractor::IsSaveLoaded(true);
-            info.options->disabledTooltip = "Randomizer saves use their own dungeon items and shop settings.";
-        })
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Sells dungeon Key Rings for 200 rupees each. Each provides all small keys for its area. "
-            "Stock changes with your progress."));
-    AddWidget(path, "Skeleton Key in Kakariko Bazaar", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("SkeletonKeyInKakarikoBazaar"))
-        .PreFunc([](WidgetInfo& info) {
-            info.options->disabled = IS_RANDO && GameInteractor::IsSaveLoaded(true);
-            info.options->disabledTooltip = "Randomizer saves use their own Skeleton Key and shop settings.";
-        })
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Adds the Skeleton Key to Kakariko Bazaar for 999 rupees. "
-            "Opens small-key doors without consuming keys. Boss Keys are still required."));
-
     AddWidget(path, "Magic Spells", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Better Farore's Wind", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("BetterFarore"))
@@ -1310,19 +1619,6 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Rebottle Blue Fire", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("RebottleBlueFire"))
         .Options(CheckboxOptions().Tooltip("Blue Fire dropped from a bottle can be bottled."));
-
-    AddWidget(path, "Durable Deku Sticks", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Durable Deku Sticks", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("DurableDekuSticks"))
-        .Options(CheckboxOptions().DefaultValue(false));
-    AddWidget(path, "Hits Before Breaking: %d", WIDGET_CVAR_SLIDER_INT)
-        .CVar(CVAR_ENHANCEMENT("DekuStickDurability"))
-        .PreFunc([](WidgetInfo& info) {
-            info.options->disabled = !CVarGetInteger(CVAR_ENHANCEMENT("DurableDekuSticks"), 0);
-            info.options->disabledTooltip = "Number of hits before Deku Stick breaks.";
-        })
-        .Options(IntSliderOptions().Min(1).Max(10).DefaultValue(1).Format("%d").Tooltip(
-            "Number of hits before Deku Stick breaks."));
 
     // Fixes
     path.sidebarName = "Fixes";
@@ -1662,107 +1958,6 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Spawn with Full Health", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FullHealthSpawn"))
         .Options(CheckboxOptions().Tooltip("Respawn with Full Health instead of 3 hearts."));
-    AddWidget(path, "No Heart Drops", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("NoHeartDrops"))
-        .Options(CheckboxOptions().Tooltip(
-            "Disables Heart Drops, but not Heart Placements, like from a Deku Scrub running off.\n"
-            "This simulates Hero Mode from other games in the series."));
-    AddWidget(path, "No Magic Jar Drops", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("NoMagicDrops"))
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Disables small and large Magic Jar Drops. Applies immediately to new drops.\n"
-            "Placed jars, potions, and other magic refills are unchanged."));
-
-    AddWidget(path, "Healing Item Effects", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Recovery Heart", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("HealingRecoveryHeart"))
-        .PreFunc([](WidgetInfo& info) {
-            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingRecoveryHeart"), 0) == 1) {
-                CVarSetInteger(CVAR_ENHANCEMENT("HealingRecoveryHeart"), 0);
-                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
-            }
-        })
-        .Options(ComboboxOptions().ComboMap(moHealingRecoveryHeartChoices).DefaultIndex(0)
-                     .Tooltip("Sets hearts restored. Vanilla keeps the original effect."));
-    AddWidget(path, "Red Potion", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("HealingRedPotion"))
-        .PreFunc([](WidgetInfo& info) {
-            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingRedPotion"), 0) == 7) {
-                CVarSetInteger(CVAR_ENHANCEMENT("HealingRedPotion"), 0);
-                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
-            }
-        })
-        .Options(ComboboxOptions().ComboMap(moHealingRedPotionChoices).DefaultIndex(0)
-                     .Tooltip("Sets hearts restored. Vanilla keeps the original effect."));
-    AddWidget(path, "Blue Potion (Health)", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("HealingBluePotionHealth"))
-        .PreFunc([](WidgetInfo& info) {
-            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingBluePotionHealth"), 0) == 7) {
-                CVarSetInteger(CVAR_ENHANCEMENT("HealingBluePotionHealth"), 0);
-                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
-            }
-        })
-        .Options(ComboboxOptions().ComboMap(moHealingBluePotionHealthChoices).DefaultIndex(0)
-                     .Tooltip("Sets hearts restored. Vanilla keeps the original effect."));
-    AddWidget(path, "Fairy (Bottled/Stray)", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("HealingFairyNormal"))
-        .PreFunc([](WidgetInfo& info) {
-            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingFairyNormal"), 0) == 7) {
-                CVarSetInteger(CVAR_ENHANCEMENT("HealingFairyNormal"), 0);
-                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
-            }
-        })
-        .Options(ComboboxOptions().ComboMap(moHealingFairyNormalChoices).DefaultIndex(0)
-                     .Tooltip("Sets hearts restored. Vanilla keeps the original effect."));
-    AddWidget(path, "Fairy Revival", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("HealingFairyRevive"))
-        .PreFunc([](WidgetInfo& info) {
-            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingFairyRevive"), 0) == 7) {
-                CVarSetInteger(CVAR_ENHANCEMENT("HealingFairyRevive"), 0);
-                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
-            }
-        })
-        .Options(ComboboxOptions().ComboMap(moHealingFairyReviveChoices).DefaultIndex(0)
-                     .Tooltip("Sets hearts restored. Vanilla keeps the original effect."));
-    AddWidget(path, "Milk (Per Serving)", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("HealingMilk"))
-        .PreFunc([](WidgetInfo& info) {
-            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingMilk"), 0) == 5) {
-                CVarSetInteger(CVAR_ENHANCEMENT("HealingMilk"), 0);
-                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
-            }
-        })
-        .Options(ComboboxOptions().ComboMap(moHealingMilkChoices).DefaultIndex(0)
-                     .Tooltip("Sets hearts restored. Vanilla keeps the original effect."));
-    AddWidget(path, "Magic Item Effects", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Small Magic Jar", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("HealingMagicJarSmall"))
-        .Options(ComboboxOptions().ComboMap(moHealingMagicJarSmallChoices).DefaultIndex(0)
-                     .Tooltip("Sets magic restored as a percentage of your magic meter. Vanilla keeps the original effect."));
-    AddWidget(path, "Large Magic Jar", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("HealingMagicJarLarge"))
-        .Options(ComboboxOptions().ComboMap(moHealingMagicJarLargeChoices).DefaultIndex(0)
-                     .Tooltip("Sets magic restored as a percentage of your magic meter. Vanilla keeps the original effect."));
-    AddWidget(path, "Green Potion", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("HealingGreenPotionMagic"))
-        .PreFunc([](WidgetInfo& info) {
-            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingGreenPotionMagic"), 0) == 5) {
-                CVarSetInteger(CVAR_ENHANCEMENT("HealingGreenPotionMagic"), 0);
-                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
-            }
-        })
-        .Options(ComboboxOptions().ComboMap(moHealingGreenPotionMagicChoices).DefaultIndex(0)
-                     .Tooltip("Sets magic restored as a percentage of your magic meter. Vanilla keeps the original effect."));
-    AddWidget(path, "Blue Potion (Magic)", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("HealingBluePotionMagic"))
-        .PreFunc([](WidgetInfo& info) {
-            if (CVarGetInteger(CVAR_ENHANCEMENT("HealingBluePotionMagic"), 0) == 5) {
-                CVarSetInteger(CVAR_ENHANCEMENT("HealingBluePotionMagic"), 0);
-                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
-            }
-        })
-        .Options(ComboboxOptions().ComboMap(moHealingBluePotionMagicChoices).DefaultIndex(0)
-                     .Tooltip("Sets magic restored as a percentage of your magic meter. Vanilla keeps the original effect."));
 
     path.column = SECTION_COLUMN_2;
     AddWidget(path, "Drops", WIDGET_SEPARATOR_TEXT);
@@ -1779,10 +1974,11 @@ void SohMenu::AddMenuEnhancements() {
                                             "\"Enable Bombchu Drops\" is loaded.";
         })
         .Options(CheckboxOptions().Tooltip("Bombchus will sometimes drop in place of Bombs."));
-    AddWidget(path, "Trees Drop Sticks", WIDGET_CVAR_CHECKBOX)
+    AddWidget(path, "Tree Roll Consumable Drops", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("TreesDropSticks"))
         .Options(CheckboxOptions().Tooltip(
-            "Bonking into Trees will have a chance to drop up to 3 Sticks. Must have obtained sticks previously."));
+            "Rolling into eligible trees adds a 10% chance for one stick bundle and a 10% chance for one nut bundle.\n"
+            "Requires previously obtained Deku Sticks and respects Bundle Drops restrictions."));
     AddWidget(path, "Dampe Drop Rate", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("DampeDropRate"))
         .Options(ComboboxOptions()
@@ -1817,33 +2013,6 @@ void SohMenu::AddMenuEnhancements() {
 
     path.column = SECTION_COLUMN_3;
     AddWidget(path, "Enemies", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Adjust Boss Speed", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("HyperBosses"))
-        .Options(CheckboxOptions().Tooltip("Enable adjustable speed for bosses."));
-    AddWidget(path, "Boss Speed: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
-        .CVar(CVAR_ENHANCEMENT("HyperBossesSpeed"))
-        .PreFunc([](WidgetInfo& info) {
-            info.options->disabled = !CVarGetInteger(CVAR_ENHANCEMENT("HyperBosses"), 0);
-            info.options->disabledTooltip = "Enable Adjust Boss Speed.";
-        })
-        .Options(FloatSliderOptions().Min(1.0f).Max(2.0f).DefaultValue(2.0f).Format("%.2fx").Tooltip(
-            "1.00x is normal speed; 2.00x is double speed."));
-    AddWidget(path, "Adjust Enemy Speed", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("HyperEnemies"))
-        .Options(CheckboxOptions().Tooltip("Enable adjustable speed for regular enemies and minibosses."));
-    AddWidget(path, "Enemy Speed: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
-        .CVar(CVAR_ENHANCEMENT("HyperEnemiesSpeed"))
-        .PreFunc([](WidgetInfo& info) {
-            info.options->disabled = !CVarGetInteger(CVAR_ENHANCEMENT("HyperEnemies"), 0);
-            info.options->disabledTooltip = "Enable Adjust Enemy Speed.";
-        })
-        .Options(FloatSliderOptions().Min(1.0f).Max(2.0f).DefaultValue(2.0f).Format("%.2fx").Tooltip(
-            "1.00x is normal speed; 2.00x is double speed."));
-    AddWidget(path, "Enemy Health", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("MoEnemyHealthPercent"))
-        .Options(ComboboxOptions().ComboMap(moEnemyHealthChoices).DefaultIndex(100).Tooltip(
-            "Sets supported regular enemies' health. 100% is normal. Bosses and minibosses are unaffected. "
-            "Takes effect when enemies spawn."));
     AddWidget(path, "Enable Visual Guard Vision", WIDGET_CVAR_CHECKBOX).CVar(CVAR_ENHANCEMENT("GuardVision"));
     AddWidget(path, "Leever Spawn Rate: %d seconds", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("LeeverSpawnRate"))
@@ -1868,22 +2037,6 @@ void SohMenu::AddMenuEnhancements() {
     }
 
     AddWidget(path, "Death", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Lose Rupees on Death", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("LoseRupeesOnDeath"))
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Lose all carried rupees when reaching Game Over, including pending rupee changes. "
-            "Fairy revivals do not trigger this penalty."));
-    AddWidget(path, "Lose Ammo on Death", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("LoseAmmoOnDeath"))
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Lose all bombs, arrows, Deku Seeds, and Bombchus when reaching Game Over. "
-            "Owned equipment and capacity upgrades are kept. Fairy revivals do not trigger this penalty."));
-    AddWidget(path, "Lose Consumables on Death", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("LoseConsumableItemsOnDeath"))
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Lose all Deku Sticks, Deku Nuts, and Magic Beans, and empty every owned bottle when reaching Game Over. "
-            "This includes half milk and Ruto's Letter. Bottles and capacity upgrades are kept. "
-            "Fairy revivals do not trigger this penalty."));
     AddWidget(path, "Delete File on Death", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DeleteFileOnDeath"))
         .Options(CheckboxOptions().Tooltip("Dying will delete your file.\n\n" ICON_FA_EXCLAMATION_TRIANGLE
@@ -2164,16 +2317,6 @@ void SohMenu::AddMenuEnhancements() {
     AddSidebarEntry("Enhancements", path.sidebarName, 3);
     path.column = SECTION_COLUMN_1;
 
-    AddWidget(path, "Bank Hylia", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("BankHylia"))
-        .PreFunc([](WidgetInfo& info) {
-            info.options->disabled = IS_RANDO && GameInteractor::IsSaveLoaded(true);
-            info.options->disabledTooltip = "Bank Hylia is available in normal and Master Quest saves.";
-        })
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Turns the Market beggar into a banker. Childhood deposits double when you become an adult. "
-            "Withdrawals require adult Link. Savings survive rupee-loss death penalties. "
-            "Disabling restores bottle buying and preserves savings."));
 
     AddWidget(path, "Bounce off Walls", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("BounceOffWalls"))
@@ -2204,11 +2347,6 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Dogs Follow You Everywhere", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DogFollowsEverywhere"))
         .Options(CheckboxOptions().Tooltip("Allows dogs to follow you anywhere you go, even if you leave the Market."));
-    AddWidget(path, "Breakable Arrow Signs", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("BreakableArrowSigns"))
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Knock arrow signs down with a spin attack. Other sword strikes produce sparks. "
-            "Play Zelda's Lullaby to repair them."));
     AddWidget(path, "Rupee Dash Mode", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("RupeeDash"))
         .Options(CheckboxOptions().Tooltip("Rupees reduce over time; Link suffers damage when the count hits 0."));
@@ -2308,48 +2446,11 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Nayru's Love", WIDGET_CVAR_CHECKBOX).CVar(CVAR_CHEAT("InfiniteNayru"));
     AddWidget(path, "Epona Boost", WIDGET_CVAR_CHECKBOX).CVar(CVAR_CHEAT("InfiniteEponaBoost"));
 
-    AddWidget(path, "Items", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Timeless Equipment", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_CHEAT("TimelessEquipment"))
-        .Options(CheckboxOptions().Tooltip("Allows any item to be equipped, regardless of age.\n"
-                                           "Also allows child to use adult strength upgrades."));
-    AddWidget(path, "Unrestricted Items", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_CHEAT("NoRestrictItems"))
-        .Options(CheckboxOptions().Tooltip("Allows you to use any item at any location"));
-    AddWidget(path, "Super Tunic", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_CHEAT("SuperTunic"))
-        .Options(CheckboxOptions().Tooltip("Makes every tunic have the effects of every other tunic."));
-    AddWidget(path, "Fireproof Deku Shield", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_CHEAT("FireproofDekuShield"))
-        .Options(CheckboxOptions().Tooltip("Prevents the Deku Shield from burning on contact with fire."));
-    AddWidget(path, "Shield with Two-Handed Weapons", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_CHEAT("ShieldTwoHanded"))
-        .Options(CheckboxOptions().Tooltip(
-            "This allows you to put up your shield with any two-handed weapon in hand except for Deku Sticks."));
-    AddWidget(path, "Deku Sticks:", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_CHEAT("DekuStick"))
-        .Options(ComboboxOptions().ComboMap(dekuStickCheat).DefaultIndex(DEKU_STICK_NORMAL));
-    AddWidget(path, "Bomb Timer Multiplier: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
-        .CVar(CVAR_CHEAT("BombTimerMultiplier"))
-        .Options(FloatSliderOptions().Format("%.2f").Min(0.1f).Max(5.0f).DefaultValue(1.0f));
-    AddWidget(path, "Hookshot Everything", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_CHEAT("HookshotEverything"))
-        .Options(CheckboxOptions().Tooltip("Makes every surface in the game hookshotable."));
-    AddWidget(path, "Hookshot Reach Multiplier: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
-        .CVar(CVAR_CHEAT("HookshotReachMultiplier"))
-        .Options(FloatSliderOptions().Format("%.2f").Min(1.0f).Max(5.0f));
-
     path.column = SECTION_COLUMN_2;
     AddWidget(path, "Misc", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "No Clip", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_CHEAT("NoClip"))
-        .Options(CheckboxOptions().Tooltip("Allows you to walk through walls."));
     AddWidget(path, "Climb Everything", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_CHEAT("ClimbEverything"))
         .Options(CheckboxOptions().Tooltip("Makes every surface in the game climbable."));
-    AddWidget(path, "Moon Jump on L", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_CHEAT("MoonJumpOnL"))
-        .Options(CheckboxOptions().Tooltip("Holding L makes you float into the air."));
     AddWidget(path, "No ReDead/Gibdo Freeze", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_CHEAT("NoRedeadFreeze"))
         .Options(
@@ -2362,15 +2463,7 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Disable Haunted Wasteland Sandstorm", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_CHEAT("DisableSandstorm"))
         .Options(CheckboxOptions().Tooltip("Disables sandstorm effect in Haunted Wasteland."));
-    AddWidget(path, "Targetable Gold Skulltula", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_CHEAT("GSTargetable"))
-        .Options(CheckboxOptions().Tooltip("Allows Z-Targeting Gold Skulltulas."));
-
     AddWidget(path, "Glitch Aids", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Easy Frame Advancing with Pause", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_CHEAT("EasyFrameAdvance"))
-        .Options(CheckboxOptions().Tooltip(
-            "Continue holding START button when unpausing to only advance a single frame and then re-pause."));
     AddWidget(path, "Easy ISG", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_CHEAT("EasyISG"))
         .Options(CheckboxOptions().Tooltip("Passive Infinite Sword Glitch\n"
@@ -2379,22 +2472,12 @@ void SohMenu::AddMenuEnhancements() {
         .CVar(CVAR_CHEAT("EasyQPA"))
         .Options(CheckboxOptions().Tooltip("Gives you the glitched damage value of the quick put away glitch."));
     AddWidget(path, "Clear Cutscene Pointer", WIDGET_BUTTON)
-        .Callback([](WidgetInfo& info) { GameInteractor::RawAction::ClearCutscenePointer(); })
+        .Callback([](WidgetInfo&) {
+            if (!MoFraudProtectionEnabled()) GameInteractor::RawAction::ClearCutscenePointer();
+        })
         .Options(ButtonOptions()
                      .Tooltip("Clears the cutscene pointer to a value safe for wrong warps.")
                      .Size(UIWidgets::Sizes::Inline));
-
-    AddWidget(path, "Despawn Timers", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Drops Don't Despawn", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_CHEAT("DropsDontDie"))
-        .Options(
-            CheckboxOptions().Tooltip("Drops from enemies, grass, etc. don't disappear after a set amount of time."));
-    AddWidget(path, "Fish don't Despawn", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_CHEAT("NoFishDespawn"))
-        .Options(CheckboxOptions().Tooltip("Prevents fish from automatically despawning after a while when dropped."));
-    AddWidget(path, "Bugs don't Despawn", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_CHEAT("NoBugsDespawn"))
-        .Options(CheckboxOptions().Tooltip("Prevents bugs from automatically despawning after a while when dropped."));
 
     AddWidget(path, "Time of Day", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Freeze Time", WIDGET_CVAR_CHECKBOX)
@@ -2407,31 +2490,11 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Instant Age Change", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Change Age", WIDGET_BUTTON)
         .Options(ButtonOptions().Tooltip("Switches Link's age and reloads the area.").Size(UIWidgets::Sizes::Inline))
-        .Callback([](WidgetInfo& info) { SwitchAge(); });
+        .Callback([](WidgetInfo&) {
+            if (!MoFraudProtectionEnabled()) SwitchAge();
+        });
 
     path.column = SECTION_COLUMN_3;
-    AddWidget(path, "Speed Modifier", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Toggle Speed Modifier", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_CHEAT("SpeedModifier.SpeedToggle"))
-        .Options(CheckboxOptions().Tooltip(
-            "Press the selected button combination to toggle the modifier instead of holding it."));
-    AddWidget(path, "Keep Normal Jump Distance", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_CHEAT("SpeedModifier.DoesntChangeJump"))
-        .Options(CheckboxOptions().Tooltip(
-            "Prevents the speed modifier from changing jump speed and distance."));
-    AddWidget(path, "Multiplier:", WIDGET_CVAR_SLIDER_FLOAT)
-        .CVar(CVAR_CHEAT("SpeedModifier.Value"))
-        .Options(FloatSliderOptions().IsPercentage().Min(0.01f).Max(5.0f).DefaultValue(1.0f).ShowButtons(true).Format(
-            "%.0f%%").Tooltip("Scales running, swimming, climbing, block pushing, and crawling. Can also affect jumps."));
-    AddWidget(path, "Button Combination:", WIDGET_CVAR_BTN_SELECTOR)
-        .CVar(CVAR_CHEAT("SpeedModifier.Btn"))
-        .Options(
-            BtnSelectorOptions()
-                .DefaultValue(BTN_CUSTOM_MODIFIER1)
-                .Tooltip("Buttons that activate the speed modifier.\n\n"
-                         "If \"Toggle Speed Modifier\" is off, hold this combo to apply the modifier.\n"
-                         "If it is on, tap this combo to toggle the modifier on/off."));
-
     AddWidget(path, "Save States", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, ICON_FA_EXCLAMATION_TRIANGLE " WARNING!!!! " ICON_FA_EXCLAMATION_TRIANGLE, WIDGET_TEXT)
         .Options(TextOptions().Color(Colors::Orange));
@@ -2543,6 +2606,160 @@ void SohMenu::AddMenuEnhancements() {
             .CVar(timer.timeEnable)
             .Callback([](WidgetInfo& info) { TimeDisplayUpdateDisplayOptions(); });
     }
+}
+
+
+void RegisterRelocatedExtraModeWidgets(SohMenu& menu) {
+    WidgetPath path = { "Enhancements", "Extra Modes", SECTION_COLUMN_1 };
+    menu.AddWidget(path, "Items", WIDGET_SEPARATOR_TEXT);
+    menu.AddWidget(path, "Timeless Equipment", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_CHEAT("TimelessEquipment"))
+        .Options(CheckboxOptions().Tooltip("Allows any item to be equipped, regardless of age.\n"
+                                           "Also allows child to use adult strength upgrades."));
+    const auto disableShuffleEquipmentCheat = [](WidgetInfo& info) {
+        info.options->disabled = MoShuffleEquipmentRestricted();
+        info.options->disabledTooltip = "Unavailable while playing Shuffle Mode.";
+    };
+    menu.AddWidget(path, "Super Tunic", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_CHEAT("SuperTunic"))
+        .PreFunc(disableShuffleEquipmentCheat)
+        .Options(CheckboxOptions().Tooltip("Makes every tunic have the effects of every other tunic."));
+    menu.AddWidget(path, "Fireproof Deku Shield", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_CHEAT("FireproofDekuShield"))
+        .PreFunc(disableShuffleEquipmentCheat)
+        .Options(CheckboxOptions().Tooltip("Prevents the Deku Shield from burning on contact with fire."));
+    menu.AddWidget(path, "Deku Sticks:", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_CHEAT("DekuStick"))
+        .PreFunc([](WidgetInfo& info) { info.isHidden = MoDurableSticksEnabled(); })
+        .Options(ComboboxOptions().ComboMap(dekuStickCheat).DefaultIndex(DEKU_STICK_NORMAL));
+    static bool unavailableUnbreakableStick = false;
+    menu.AddWidget(path, "Unbreakable Deku Sticks", WIDGET_CHECKBOX)
+        .ValuePointer(&unavailableUnbreakableStick)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !MoDurableSticksEnabled();
+            info.options->disabled = true;
+            info.options->disabledTooltip = "Unavailable while Durable Deku Sticks is enabled.";
+        })
+        .Options(CheckboxOptions());
+    menu.AddWidget(path, "Bomb Timer Multiplier: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
+        .CVar(CVAR_CHEAT("BombTimerMultiplier"))
+        .Options(FloatSliderOptions().Format("%.2f").Min(0.1f).Max(5.0f).DefaultValue(1.0f));
+    menu.AddWidget(path, "Hookshot Everything", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_CHEAT("HookshotEverything"))
+        .Options(CheckboxOptions().Tooltip("Makes every surface in the game hookshotable."));
+    menu.AddWidget(path, "Hookshot Reach Multiplier: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
+        .CVar(CVAR_CHEAT("HookshotReachMultiplier"))
+        .Options(FloatSliderOptions().Format("%.2f").Min(1.0f).Max(5.0f));
+
+    path.column = SECTION_COLUMN_2;
+    menu.AddWidget(path, "Despawn Timers", WIDGET_SEPARATOR_TEXT);
+    menu.AddWidget(path, "Drops Don't Despawn", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_CHEAT("DropsDontDie"))
+        .Options(
+            CheckboxOptions().Tooltip("Drops from enemies, grass, etc. don't disappear after a set amount of time."));
+    menu.AddWidget(path, "Fish don't Despawn", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_CHEAT("NoFishDespawn"))
+        .Options(CheckboxOptions().Tooltip("Prevents fish from automatically despawning after a while when dropped."));
+    menu.AddWidget(path, "Bugs don't Despawn", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_CHEAT("NoBugsDespawn"))
+        .Options(CheckboxOptions().Tooltip("Prevents bugs from automatically despawning after a while when dropped."));
+
+    path.column = SECTION_COLUMN_3;
+    menu.AddWidget(path, "Speed Modifier", WIDGET_SEPARATOR_TEXT);
+    menu.AddWidget(path, "Toggle Speed Modifier", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_CHEAT("SpeedModifier.SpeedToggle"))
+        .Options(CheckboxOptions().Tooltip(
+            "Press the selected button combination to toggle the modifier instead of holding it."));
+    menu.AddWidget(path, "Keep Normal Jump Distance", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_CHEAT("SpeedModifier.DoesntChangeJump"))
+        .Options(CheckboxOptions().Tooltip(
+            "Prevents the speed modifier from changing jump speed and distance."));
+    menu.AddWidget(path, "Multiplier:", WIDGET_CVAR_SLIDER_FLOAT)
+        .CVar(CVAR_CHEAT("SpeedModifier.Value"))
+        .Options(FloatSliderOptions().IsPercentage().Min(0.01f).Max(5.0f).DefaultValue(1.0f).ShowButtons(true).Format(
+            "%.0f%%").Tooltip("Scales running, swimming, climbing, block pushing, and crawling. Can also affect jumps."));
+    menu.AddWidget(path, "Button Combination:", WIDGET_CVAR_BTN_SELECTOR)
+        .CVar(CVAR_CHEAT("SpeedModifier.Btn"))
+        .Options(
+            BtnSelectorOptions()
+                .DefaultValue(BTN_CUSTOM_MODIFIER1)
+                .Tooltip("Buttons that activate the speed modifier.\n\n"
+                         "If \"Toggle Speed Modifier\" is off, hold this combo to apply the modifier.\n"
+                         "If it is on, tap this combo to toggle the modifier on/off."));
+
+    menu.AddWidget(path, "Main Menu", WIDGET_SEPARATOR_TEXT);
+    using ShortcutDevice = Ship::Gui::MenuShortcutDevice;
+    menu.AddWidget(path, "Keyboard Combination:", WIDGET_CUSTOM)
+        .CustomFunction([](WidgetInfo& info) { DrawInputCombination(info, ShortcutDevice::Keyboard); });
+    menu.AddWidget(path, "Controller Combination:", WIDGET_CUSTOM)
+        .CustomFunction([](WidgetInfo& info) { DrawInputCombination(info, ShortcutDevice::Controller); });
+
+    menu.AddWidget(path, "Press Ctrl + Shift + F12 to recover or reset your Main Menu shortcuts.", WIDGET_TEXT)
+        .Options(TextOptions().Color(Colors::Yellow));
+}
+
+// Called after the time widgets so World Options stays contiguous in column 2.
+void RegisterMoFeaturesEquipmentAndShopWidgets() {
+    WidgetPath moPath = { "Enhancements", "Mo's Features", SECTION_COLUMN_2 };
+    moPath.column = SECTION_COLUMN_2;
+    mSohMenu->AddWidget(moPath, "Equipment", WIDGET_SEPARATOR_TEXT);
+    mSohMenu->AddWidget(moPath, "Durable Deku Sticks", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DurableDekuSticks"))
+        .Options(CheckboxOptions().DefaultValue(false));
+    mSohMenu->AddWidget(moPath, "Hits Before Breaking: %d", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("DekuStickDurability"))
+        .PreFunc([](WidgetInfo& info) {
+            info.options->disabled = !CVarGetInteger(CVAR_ENHANCEMENT("DurableDekuSticks"), 0);
+            info.options->disabledTooltip = "Number of hits before Deku Stick breaks.";
+        })
+        .Options(IntSliderOptions().Min(1).Max(10).DefaultValue(1).Format("%d").Tooltip(
+            "Number of hits before Deku Stick breaks."));
+
+    moPath.column = SECTION_COLUMN_2;
+    mSohMenu->AddWidget(moPath, "Shop Items", WIDGET_SEPARATOR_TEXT);
+    // These checkmarks describe availability. They never represent or write gameplay settings.
+    static bool shopInfoChecked = true;
+    const auto addShopInfo = [&](const char* name, const char* description) {
+        CheckboxOptions options;
+        options.disabled = true;
+        options.tooltip = std::string(description) + "\n\nOnly available through Shuffle Mode";
+        options.disabledTooltip = options.tooltip;
+        mSohMenu->AddWidget(moPath, name, WIDGET_CHECKBOX)
+            .ValuePointer(&shopInfoChecked)
+            .RaceDisable(false)
+            .Options(options);
+    };
+    addShopInfo("Roc's Feather in Kokiri Shop",
+                "Adds Roc's Feather to the Kokiri Shop for 99 rupees. Equip it to jump as either age.");
+    addShopInfo("Require Child's Wallet",
+                "Requires finding the Child's Wallet before collecting rupees. Holds up to 99 rupees.");
+    addShopInfo("Tycoon Wallet in Market Bazaar",
+                "Adds the Tycoon Wallet to the Market Bazaar for 500 rupees. Holds 999 rupees. "
+                "Requires the Giant's Wallet.");
+    addShopInfo("Require Bombchu Bag",
+                "Requires a Bombchu Bag to carry and use Bombchus and enter Bombchu Bowling. "
+                "Bag upgrades increase capacity.");
+    addShopInfo("Fishing Pole in Zora Shop",
+                "Adds a Fishing Pole to Zora Shop for 200 rupees. You must own one to fish at the Fishing Pond.");
+    addShopInfo("Key Rings in Goron Shop",
+                "Sells dungeon Key Rings for 200 rupees each. Each provides all small keys for its area. "
+                "Stock changes with your progress.");
+    addShopInfo("Skeleton Key in Kakariko Bazaar",
+                "Adds the Skeleton Key to Kakariko Bazaar for 999 rupees. "
+                "Opens small-key doors without consuming keys. Boss Keys are still required.");
+
+    mSohMenu->AddWidget(moPath, "Item Drops", WIDGET_SEPARATOR_TEXT);
+    const auto addDropControl = [&](const char* name, const char* cvar, const char* items) {
+        mSohMenu->AddWidget(moPath, name, WIDGET_CVAR_COMBOBOX)
+            .CVar(cvar)
+            .Options(ComboboxOptions().DefaultIndex(0).ComboMap(dropModeChoices).Tooltip(
+                std::string(items) + " On keeps vanilla drops. Off blocks future eligible container drops, "
+                                     "enemy drops, or both. Applies outside Randomizer and Shuffle Mode."));
+    };
+    addDropControl("Rupee Drops", CVAR_RUPEE_DROP_MODE, "Green, blue, red, purple and gold rupee pickups.");
+    addDropControl("Ammo Drops", CVAR_AMMO_DROP_MODE, "Arrow pickups and Deku Seeds.");
+    addDropControl("Bundle Drops", CVAR_BUNDLE_DROP_MODE, "Deku Sticks, Deku Nuts, Bombs and Bombchus.");
+
 }
 
 } // namespace SohGui

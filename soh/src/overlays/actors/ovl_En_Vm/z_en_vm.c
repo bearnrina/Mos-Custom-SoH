@@ -385,7 +385,7 @@ void EnVm_Die(EnVm* this, PlayState* play) {
             bomb->timer = 0;
         }
 
-        Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0xA0);
+        Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0xA0, ITEM_DROP_SOURCE_ENEMY);
         Actor_Kill(&this->actor);
     }
 }

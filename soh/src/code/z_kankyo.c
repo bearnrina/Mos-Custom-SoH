@@ -908,7 +908,21 @@ static s32 Environment_GetTimeFlowMinutes(const char* key) {
     return minutes;
 }
 
-static void Environment_AdvanceTime(void) {
+static void Environment_AdvanceEquipmentRestock(u16 elapsed) {
+    for (s32 shelf = 0; shelf < EQUIPMENT_SHELF_COUNT; shelf++) {
+        u32* remaining = &gSaveContext.ship.equipmentShopRestock[shelf];
+        *remaining = *remaining > elapsed ? *remaining - elapsed : 0;
+    }
+}
+
+static void Environment_AdvanceTime(PlayState* play) {
+    const u16 before = gSaveContext.dayTime;
+    // Count only ordinary scene advancement. Scripted speed changes and phase writes cannot age stock.
+    const s32 agesStock = Inventory_EquipmentStacksEnabled() && gSaveContext.gameMode == GAMEMODE_NORMAL &&
+                          gTimeSpeed != 0 && gTimeSpeed == play->envCtx.timeIncrement &&
+                          gSaveContext.sunsSongState == SUNSSONG_INACTIVE && GET_PLAYER(play) != NULL &&
+                          !Play_InCsMode(play) && !CVarGetInteger(CVAR_CHEAT("FreezeTime"), 0) &&
+                          !CVarGetInteger(CVAR_CHEAT("TimeSync"), 0);
     // Keep stopped clocks, scripted fast-forward (including Sun's Song), and cheats unchanged.
     if (CVarGetInteger(CVAR_ENHANCEMENT("AdjustFlowOfTime"), 0) && gTimeSpeed > 0 && gTimeSpeed < 0x190 &&
         gSaveContext.gameMode == GAMEMODE_NORMAL && !CVarGetInteger(CVAR_CHEAT("FreezeTime"), 0) &&
@@ -945,6 +959,9 @@ static void Environment_AdvanceTime(void) {
         } else {
             gSaveContext.dayTime += gTimeSpeed * 2; // time moves twice as fast at night
         }
+    }
+    if (agesStock) {
+        Environment_AdvanceEquipmentRestock((u16)(gSaveContext.dayTime - before));
     }
 }
 
@@ -994,7 +1011,7 @@ void Environment_Update(PlayState* play, EnvironmentContext* envCtx, LightContex
                 if ((envCtx->unk_1A == 0) && !FrameAdvance_IsEnabled(play) &&
                     (play->transitionMode == TRANS_MODE_OFF || ((void)0, gSaveContext.gameMode) != GAMEMODE_NORMAL)) {
 
-                    Environment_AdvanceTime();
+                    Environment_AdvanceTime(play);
                 }
             }
         }

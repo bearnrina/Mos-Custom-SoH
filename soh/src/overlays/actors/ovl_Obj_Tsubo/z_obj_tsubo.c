@@ -89,7 +89,8 @@ void ObjTsubo_SpawnCollectible(ObjTsubo* this, PlayState* play) {
 
     if (GameInteractor_Should(VB_POT_DROP_ITEM,
                               (dropParams >= ITEM00_RUPEE_GREEN) && (dropParams <= ITEM00_BOMBS_SPECIAL), this)) {
-        Item_DropCollectible(play, &this->actor.world.pos, (dropParams | (((this->actor.params >> 9) & 0x3F) << 8)));
+        Item_DropCollectibleFromOrdinarySource(play, &this->actor.world.pos, dropParams | (((this->actor.params >> 9) & 0x3F) << 8),
+                                               ITEM_DROP_SOURCE_CONTAINER);
     }
 }
 

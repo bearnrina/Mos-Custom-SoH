@@ -67,6 +67,8 @@ void ResourceManager::Init(const std::vector<std::string>& archivePaths,
 }
 
 ResourceManager::~ResourceManager() {
+    // Queued jobs still use the cache and its mutex, which is destroyed before the pool.
+    if (mThreadPool) mThreadPool->wait();
     SPDLOG_INFO("destruct ResourceManager");
 }
 

@@ -577,16 +577,16 @@ void KaleidoScope_DrawDebugEditor(PlayState* play) {
                     } else {
                         i = curSection - 0x34; // 0 <= i < 4
                         if (CHECK_BTN_ALL(input->press.button, BTN_CLEFT)) {
-                            gSaveContext.inventory.equipment ^= OWNED_EQUIP_FLAG_ALT(i, 0);
+                            Inventory_ToggleEquipmentOwned(play, i, 0);
                         }
                         if (CHECK_BTN_ALL(input->press.button, BTN_CDOWN)) {
-                            gSaveContext.inventory.equipment ^= OWNED_EQUIP_FLAG_ALT(i, 1);
+                            Inventory_ToggleEquipmentOwned(play, i, 1);
                         }
                         if (CHECK_BTN_ALL(input->press.button, BTN_CRIGHT)) {
-                            gSaveContext.inventory.equipment ^= OWNED_EQUIP_FLAG_ALT(i, 2);
+                            Inventory_ToggleEquipmentOwned(play, i, 2);
                         }
                         if (CHECK_BTN_ALL(input->press.button, BTN_CUP)) {
-                            gSaveContext.inventory.equipment ^= OWNED_EQUIP_FLAG_ALT(i, 3);
+                            Inventory_ToggleEquipmentOwned(play, i, 3);
                         }
                     }
                 } else if (curSection < 0x44) {

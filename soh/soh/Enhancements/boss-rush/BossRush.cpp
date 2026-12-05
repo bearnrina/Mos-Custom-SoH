@@ -703,6 +703,7 @@ extern "C" void BossRush_InitSave() {
     if (gSaveContext.ship.quest.data.bossRush.options[BR_OPTIONS_HOVERBOOTS] == BR_CHOICE_HOVERBOOTS_YES) {
         gSaveContext.inventory.equipment |= 1 << 14; // Hover Boots
     }
+    Inventory_InitEquipmentCounts(&gSaveContext);
 
     // Upgrades
     u8 upgradeLevel = 1;

@@ -4,6 +4,7 @@
  * Description: Magic Carpet Salesman
  */
 
+#include "soh/Enhancements/randomizer/BombchuBag.h"
 #include "z_en_js.h"
 #include "objects/object_js/object_js.h"
 #include "soh/OTRGlobals.h"
@@ -147,8 +148,9 @@ void func_80A891C4(EnJs* this, PlayState* play) {
                     func_80A89008(this);
                 } else {
                     if (!GameInteractor_Should(VB_GIVE_ITEM_FROM_CARPET_SALESMAN, false, this)) {
-                        if (GameInteractor_Should(VB_GIVE_BOMBCHUS_FROM_CARPET_SALESMAN, true, this) ||
-                            Actor_HasParent(&this->actor, play)) {
+                        if (BombchuBag_CanAcquireAmmo(ITEM_BOMBCHU) &&
+                            (GameInteractor_Should(VB_GIVE_BOMBCHUS_FROM_CARPET_SALESMAN, true, this) ||
+                             Actor_HasParent(&this->actor, play))) {
                             Rupees_ChangeBy(-200);
                             En_Js_SetupAction(this, func_80A89160);
                         } else {

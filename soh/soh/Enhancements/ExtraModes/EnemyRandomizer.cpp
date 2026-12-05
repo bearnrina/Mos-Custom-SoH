@@ -4,6 +4,7 @@
 #include "functions.h"
 #include "macros.h"
 #include "soh/ShipUtils.h"
+#include "soh/Enhancements/NewGameConfig.h"
 #include "soh/Enhancements/randomizer/SeedContext.h"
 #include "soh/Enhancements/enhancementTypes.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
@@ -35,12 +36,18 @@ extern int gMapLoading;
 
 namespace SohGui {
 extern std::shared_ptr<SohMenu> mSohMenu;
+void RegisterMoFeaturesEquipmentAndShopWidgets();
 }
 
 #define CVAR_ENEMY_RANDOMIZER_NAME CVAR_ENHANCEMENT("RandomizedEnemies")
 #define CVAR_ENEMY_RANDOMIZER_DEFAULT ENEMY_RANDOMIZER_OFF
 #define CVAR_ENEMY_RANDOMIZER_VALUE CVarGetInteger(CVAR_ENEMY_RANDOMIZER_NAME, CVAR_ENEMY_RANDOMIZER_DEFAULT)
-#define ENEMY_RANDOMIZER_ENABLED CVAR_ENEMY_RANDOMIZER_VALUE != CVAR_ENEMY_RANDOMIZER_DEFAULT
+static bool EnemyRandomizerEnabledForSave() {
+    const auto config = NewGameConfig_Get();
+    return NewGameConfig_EnemyRandomizerEnabled(&config,
+        CVAR_ENEMY_RANDOMIZER_VALUE != CVAR_ENEMY_RANDOMIZER_DEFAULT);
+}
+#define ENEMY_RANDOMIZER_ENABLED EnemyRandomizerEnabledForSave()
 
 typedef struct EnemyEntry {
     const char* cvar;
@@ -674,7 +681,8 @@ static void OnGerudoFighterDefeat(void* refActor) {
     EnGeldB* enGeldB = reinterpret_cast<EnGeldB*>(refActor);
 
     if (enGeldB->keyFlag == 0) {
-        Item_DropCollectibleRandom(gPlayState, &enGeldB->actor, &enGeldB->actor.world.pos, 0xC0);
+        Item_DropCollectibleRandom(gPlayState, &enGeldB->actor, &enGeldB->actor.world.pos, 0xC0,
+                                   ITEM_DROP_SOURCE_ENEMY_RECOVERY_ONLY);
     }
 }
 
@@ -1203,6 +1211,17 @@ void RegisterEnemyRandomizerWidgets() {
         .CVar(CVAR_ENHANCEMENT("RandomizedEnemySizes"))
         .Options(UIWidgets::CheckboxOptions().Tooltip("Enemies and Bosses spawn with random sizes."));
 
+    SohGui::mSohMenu->AddWidget(path, "Prevent Size Extremes", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("PreventEnemySizeExtremes"))
+        .PreFunc([](WidgetInfo& info) {
+            info.options->disabled = !CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemySizes"), 0);
+            ImGui::Indent();
+        })
+        .PostFunc([](WidgetInfo&) { ImGui::Unindent(); })
+        .Options(UIWidgets::CheckboxOptions()
+                     .DefaultValue(true)
+                     .Tooltip("Limits randomized enemy sizes to 65–150% of their original size."));
+
     SohGui::mSohMenu->AddWidget(path, "Scale Health with Size", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("EnemySizeScalesHealth"))
         .PreFunc([](WidgetInfo& info) {
@@ -1248,7 +1267,9 @@ void RegisterEnemyRandomizerWidgets() {
                             gSaveContext.ship.localDungeonShuffle.state != LOCAL_DUNGEON_SHUFFLE_FAILED;
         });
 
-    SohGui::mSohMenu->AddWidget(path, "Flow of Time", WIDGET_SEPARATOR_TEXT);
+    // Append the time controls in their original MenuInit phase, preserving legacy defaults.
+    path.sidebarName = "Mo's Features";
+    path.column = SECTION_COLUMN_2;
     SohGui::mSohMenu->AddWidget(path, "Adjust Day/Night Length", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("AdjustFlowOfTime"))
         .Options(UIWidgets::CheckboxOptions().DefaultValue(false).Tooltip(
@@ -1277,6 +1298,8 @@ void RegisterEnemyRandomizerWidgets() {
         .Options(UIWidgets::IntSliderOptions().Min(1).Max(720).DefaultValue(defaultPhaseMinutes).Format("%d minutes").Tooltip(
             "Real-world minutes from night to morning."));
 
+    SohGui::RegisterMoFeaturesEquipmentAndShopWidgets();
+
 }
 
 // Remove object dependency for Enemy Randomizer and Crowd Control to allow Like-likes to
@@ -1290,6 +1313,16 @@ static void RegisterItem00WithoutObject() {
         item->actor.objBankIndex = 0;
     });
 }
+
+// Conditions are registration-time decisions: rebind before actors spawn after
+// any successful load/reset, even if no CVar changed. Refused loads skip this hook.
+static void RegisterEnemyConfigLifecycle() {
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnLoadGame>([](int32_t) {
+        RegisterEnemyRandomizer();
+        RegisterItem00WithoutObject();
+    });
+}
+static RegisterShipInitFunc configLifecycleInit(RegisterEnemyConfigLifecycle);
 
 static RegisterShipInitFunc initFunc(RegisterEnemyRandomizer, { CVAR_ENEMY_RANDOMIZER_NAME });
 static RegisterShipInitFunc initFuncItem00(RegisterItem00WithoutObject,

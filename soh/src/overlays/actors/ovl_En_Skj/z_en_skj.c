@@ -1,5 +1,6 @@
 #include "soh/Enhancements/randomizer/LocalWorldShuffle.h"
 #include "z_en_skj.h"
+#include "soh/Enhancements/NewGameConfig.h"
 #include "overlays/actors/ovl_En_Skjneedle/z_en_skjneedle.h"
 #include "objects/object_skj/object_skj.h"
 #include "soh/Enhancements/enhancementTypes.h"
@@ -374,6 +375,9 @@ void EnSkj_Init(Actor* thisx, PlayState* play2) {
     s32 pad;
     Player* player;
 
+    this->fieldReplacement = play->sceneNum == SCENE_HYRULE_FIELD &&
+        gSaveContext.ship.newGameConfig.enemyRulesVersion >= NEW_GAME_HYBRID_ENEMY_RULES_V70 &&
+        thisx->params == NEW_GAME_FIELD_SKULL_KID_PARAMS;
     Actor_ProcessInitChain(thisx, sInitChain);
     switch (type) {
         case 5: // Invisible on the small stump (sarias song))
@@ -405,7 +409,7 @@ void EnSkj_Init(Actor* thisx, PlayState* play2) {
         default:
             this->actor.params = type;
             if (((this->actor.params != 0) && (this->actor.params != 1)) && (this->actor.params != 2)) {
-                if (INV_CONTENT(ITEM_TRADE_ADULT) < ITEM_SAW &&
+                if (!this->fieldReplacement && INV_CONTENT(ITEM_TRADE_ADULT) < ITEM_SAW &&
                     CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemies"), ENEMY_RANDOMIZER_OFF) ==
                         ENEMY_RANDOMIZER_OFF) {
                     Actor_Kill(&this->actor);
@@ -471,6 +475,14 @@ void EnSkj_Destroy(Actor* thisx, PlayState* play) {
     s32 pad;
     EnSkj* this = (EnSkj*)thisx;
 
+    if (this->fieldReplacement) {
+        for (Actor* needle = play->actorCtx.actorLists[ACTORCAT_ENEMY].head; needle != NULL; needle = needle->next) {
+            if (needle->id == ACTOR_EN_SKJNEEDLE && needle->parent == thisx) {
+                needle->parent = NULL;
+                Actor_Kill(needle);
+            }
+        }
+    }
     Collider_DestroyCylinder(play, &this->collider);
 }
 
@@ -517,6 +529,9 @@ s32 EnSkj_ShootNeedle(EnSkj* this, PlayState* play) {
     needle = (EnSkjneedle*)Actor_Spawn(&play->actorCtx, play, ACTOR_EN_SKJNEEDLE, pos2.x, pos2.y, pos2.z,
                                        this->actor.shape.rot.x, this->actor.shape.rot.y, this->actor.shape.rot.z, 0);
     if (needle != NULL) {
+        if (this->fieldReplacement) {
+            needle->actor.parent = &this->actor;
+        }
         needle->killTimer = 100;
         needle->actor.speedXZ = 24.0f;
         return 1;
@@ -679,8 +694,12 @@ void EnSkj_Fade(EnSkj* this, PlayState* play) {
     }
 
     if (this->actor.velocity.y <= 0.0f) {
-        if (this->actor.bgCheckFlags & BGCHECKFLAG_GROUND_TOUCH) {
-            this->actor.bgCheckFlags &= ~2;
+        const s32 groundedFieldDodge =
+            this->fieldReplacement && !this->backflipFlag &&
+            (this->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && this->actor.floorPoly != NULL &&
+            this->actor.world.pos.y == this->actor.floorHeight;
+        if ((this->actor.bgCheckFlags & BGCHECKFLAG_GROUND_TOUCH) || groundedFieldDodge) {
+            this->actor.bgCheckFlags &= ~BGCHECKFLAG_GROUND_TOUCH;
             func_80AFF2A0(this);
         }
     }
@@ -1296,6 +1315,27 @@ void EnSkj_LeaveOcarinaGame(EnSkj* this, PlayState* play) {
     EnSkj_Backflip(this);
 }
 
+static void EnSkj_KeepFieldDodgeOnSupportedGround(EnSkj* this, PlayState* play) {
+    Actor* actor = &this->actor;
+    if (!this->fieldReplacement || this->backflipFlag || this->action != SKJ_ACTION_FADE || actor->speedXZ == 0.0f) {
+        return;
+    }
+
+    // Match Actor_MoveXZGravity's horizontal step before starting the dodge.
+    const f32 displacement = actor->speedXZ * R_UPDATE_RATE * 0.5f;
+    Vec3f probe = {
+        actor->world.pos.x + Math_SinS(actor->world.rot.y) * displacement + actor->colChkInfo.displacement.x,
+        actor->world.pos.y + 50.0f,
+        actor->world.pos.z + Math_CosS(actor->world.rot.y) * displacement + actor->colChkInfo.displacement.z,
+    };
+    CollisionPoly* floorPoly = NULL;
+    s32 backgroundId;
+    const f32 floorHeight = BgCheck_EntityRaycastFloor5(play, &play->colCtx, &floorPoly, &backgroundId, actor, &probe);
+    if (!floorPoly || floorHeight <= BGCHECK_Y_MIN || floorHeight < actor->world.pos.y - 105.0f) {
+        actor->speedXZ = 0.0f;
+    }
+}
+
 void EnSkj_Update(Actor* thisx, PlayState* play) {
     Vec3f dropPos;
     s32 pad;
@@ -1350,6 +1390,7 @@ void EnSkj_Update(Actor* thisx, PlayState* play) {
 
     CollisionCheck_SetOC(play, &play->colChkCtx, &this->collider.base);
     SkelAnime_Update(&this->skelAnime);
+    EnSkj_KeepFieldDodgeOnSupportedGround(this, play);
     Actor_MoveXZGravity(&this->actor);
     Actor_UpdateBgCheckInfo(play, &this->actor, 20.0f, 20.0f, 20.0f, 7);
 }

@@ -1,7 +1,9 @@
+#include "soh/Enhancements/MoDebugMode.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/Context.h>
 
 #include "SohMenu.h"
+#include "soh/Enhancements/randomizer/LocalWorldShuffle.h"
 
 extern "C" {
 extern PlayState* gPlayState;
@@ -11,6 +13,7 @@ extern std::unordered_map<s16, const char*> warpPointSceneList;
 
 namespace SohGui {
 extern std::shared_ptr<SohMenu> mSohMenu;
+void RegisterRelocatedExtraModeWidgets(SohMenu& menu);
 
 using namespace UIWidgets;
 
@@ -98,6 +101,7 @@ void SohMenu::AddMenuElements() {
         initFunc();
     }
 
+    RegisterRelocatedExtraModeWidgets(*this);
     mMenuElementsInitialized = true;
 }
 
@@ -148,7 +152,7 @@ void SohMenu::InitElement() {
         { DISABLE_FOR_NULL_PLAY_STATE,
           { [](disabledInfo& info) -> bool { return gPlayState == NULL; }, "Save Not Loaded" } },
         { DISABLE_FOR_DEBUG_MODE_OFF,
-          { [](disabledInfo& info) -> bool { return !CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0); },
+          { [](disabledInfo& info) -> bool { return !MoDebugModeEnabled(); },
             "Debug Mode is Disabled" } },
         { DISABLE_FOR_FRAME_ADVANCE_OFF,
           { [](disabledInfo& info) -> bool { return !(gPlayState != nullptr && gPlayState->frameAdvCtx.enabled); },
@@ -165,14 +169,23 @@ void SohMenu::InitElement() {
 }
 
 void SohMenu::UpdateElement() {
+    if (LocalWorldShuffle_IsGenerating()) return;
     Ship::Menu::UpdateElement();
 }
 
 void SohMenu::Draw() {
+    if (LocalWorldShuffle_IsGenerating()) {
+        if (ImGui::Begin("Shuffle Mode generation")) {
+            ImGui::TextUnformatted("Settings are temporarily unavailable while the seed worker finishes.");
+        }
+        ImGui::End();
+        return;
+    }
     Ship::Menu::Draw();
 }
 
 void SohMenu::DrawElement() {
+    if (LocalWorldShuffle_IsGenerating()) return;
     if (mMenuElementsInitialized) {
         Ship::Menu::DrawElement();
     }

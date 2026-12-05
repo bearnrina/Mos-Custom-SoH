@@ -58,6 +58,11 @@ class Menu : public GuiWindow {
     };
 
   private:
+    void DrawFraudProtection(WidgetInfo& widget);
+    bool fraudProtectionConcealed = false;
+    bool restoreFraudProtectionFocus = false;
+    unsigned fraudProtectionDownPresses = 0;
+    int fraudProtectionLastFrame = -1;
     bool allowPopout = true; // PortNote: should be set to false on small screen ports
     bool popped;
     ImVec2 poppedSize;

@@ -22,11 +22,15 @@ void SDLButtonToButtonMapping::UpdatePad(CONTROLLERBUTTONS_T& padButtons) {
                                                  ->GetControlDeck()
                                                  ->GetConnectedPhysicalDeviceManager()
                                                  ->GetConnectedSDLGamepadsForPort(mPortIndex)) {
-        if (SDL_GameControllerGetButton(gamepad, mControllerButton)) {
+        if (IsPressedOnGamepad(gamepad)) {
             padButtons |= mBitmask;
             return;
         }
     }
+}
+
+bool SDLButtonToButtonMapping::IsPressedOnGamepad(SDL_GameController* gamepad) {
+    return SDL_GameControllerGetButton(gamepad, mControllerButton) != 0;
 }
 
 int8_t SDLButtonToButtonMapping::GetMappingType() {

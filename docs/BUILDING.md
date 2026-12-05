@@ -1,7 +1,5 @@
 # Build on Windows x64
 
-> These instructions describe the prepared v0.3.0 Beta source. Its matching production snapshot and dependency patches are pending publication.
-
 ## Toolchain
 
 The tested build used Visual Studio 2022 with the Desktop development with C++ workload, MSVC v143 (19.44.35229.0), Windows SDK 10.0.26100.0, CMake 4.4.4, Python 3.13, Git and vcpkg at `9a5dfef5d1a0438a7d24856a85bd60f309d355e9`. Use the Visual Studio 17 2022 generator, x64 platform, Release configuration and `x64-windows-static` triplet.
@@ -32,3 +30,4 @@ For a cache-backed run add `SOH_REUSE_LOCAL_DEPENDENCIES=ON`, `FETCHCONTENT_FULL
 ## Resources and verification
 
 CMake runs the generated-header and resource preparation steps. The extraction descriptions and the required custom asset inputs and tools are included in the source. For an executable-only reproduction, pair the Release executable with the verified matching `soh.o2r`. For asset work, use the repository's `soh-o2r-packer` and corresponding custom resource and shader inputs. Keep stock game data outside the source and release artifacts. Test in a writable isolated directory with player-supplied compatible data. Check x64 PE version, imports, diagnostic strings, path indicators and runtime startup before using a locally rebuilt executable.
+

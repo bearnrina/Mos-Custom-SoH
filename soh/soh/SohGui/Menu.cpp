@@ -6,6 +6,7 @@
 #include <ship/Context.h>
 
 #include "Menu.h"
+#include "soh/Enhancements/MoDebugMode.h"
 #include "BackendTypes.h"
 #include "UIWidgets.hpp"
 #include "soh/OTRGlobals.h"
@@ -206,6 +207,73 @@ bool ModernMenuHeaderEntry(std::string label) {
     return pressed;
 }
 
+static bool IsHeaderVisible(std::string_view label) {
+    return label != "Dev Tools" || !MoFraudProtectionEnabled();
+}
+
+static bool IsSidebarVisible(std::string_view menuLabel, std::string_view sidebarLabel) {
+    return IsHeaderVisible(menuLabel) &&
+           (!(menuLabel == "Enhancements" && sidebarLabel == "Cheats") || !MoFraudProtectionEnabled());
+}
+
+static bool IsFraudProtectionCheckbox(const WidgetInfo& widget) {
+    return widget.type == WIDGET_CVAR_CHECKBOX && widget.cVar != nullptr &&
+           std::string_view(widget.cVar) == CVAR_ENHANCEMENT("FraudProtection");
+}
+
+void Menu::DrawFraudProtection(WidgetInfo& widget) {
+    ImGuiContext& gui = *GImGui;
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    const ImGuiID id = window->GetID(widget.name.c_str());
+    const bool controllerNavigation = CVarGetInteger(CVAR_IMGUI_CONTROLLER_NAV, 0) &&
+                                      (gui.IO.ConfigFlags & ImGuiConfigFlags_NavEnableGamepad);
+    const bool anchored = controllerNavigation && gui.NavWindow == window && gui.NavId == id &&
+                          gui.ActiveId == 0 && !gui.NavWindowingTarget;
+    if (!anchored || fraudProtectionLastFrame != gui.FrameCount - 1) {
+        fraudProtectionDownPresses = 0;
+    }
+    fraudProtectionLastFrame = gui.FrameCount;
+
+    if (anchored) {
+        // Cancel navigation repeats as well as the initial directional move.
+        if (gui.NavMoveDir == ImGuiDir_Down && ImGui::IsKeyDown(ImGuiKey_GamepadDpadDown)) {
+            ImGui::NavMoveRequestCancel();
+        }
+        bool interrupted = false;
+        for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_NamedKey_END; ++key) {
+            if (key != ImGuiKey_GamepadDpadDown && ImGui::IsKeyPressed(static_cast<ImGuiKey>(key), false)) {
+                interrupted = true;
+                break;
+            }
+        }
+        if (interrupted) {
+            fraudProtectionDownPresses = 0;
+        } else if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadDown, false) && ++fraudProtectionDownPresses == 6) {
+            fraudProtectionConcealed = !fraudProtectionConcealed;
+            fraudProtectionDownPresses = 0;
+            if (!fraudProtectionConcealed) {
+                ImGui::SetNavCursorVisible(true);
+            }
+        }
+    }
+
+    if (!fraudProtectionConcealed) {
+        restoreFraudProtectionFocus = false;
+        MenuDrawItem(widget, menuThemeIndex);
+        return;
+    }
+
+    if (controllerNavigation && !window->SkipItems) {
+        // Keep the checkbox ID in navigation without layout, drawing or activation.
+        const ImVec2 pos = ImGui::GetCursorScreenPos();
+        ImGui::ItemAdd(ImRect(pos, pos + ImVec2(1, 1)), id, nullptr, ImGuiItemFlags_NoTabStop);
+        if (restoreFraudProtectionFocus) {
+            ImGui::FocusItem();
+            restoreFraudProtectionFocus = false;
+        }
+    }
+}
+
 uint32_t Menu::DrawSearchResults(std::string& menuSearchText) {
     int searchCount = 0;
     std::transform(menuSearchText.begin(), menuSearchText.end(), menuSearchText.begin(), ::tolower);
@@ -217,12 +285,16 @@ uint32_t Menu::DrawSearchResults(std::string& menuSearchText) {
         for (auto& menuLabel : menuOrder) {
             auto& menuEntry = menuEntries.at(menuLabel);
             for (auto& sidebarLabel : menuEntry.sidebarOrder) {
+                if (!IsSidebarVisible(menuLabel, sidebarLabel)) {
+                    continue;
+                }
                 auto& sidebar = menuEntry.sidebars[sidebarLabel];
                 for (size_t i = 0; i < sidebar.columnWidgets.size(); i++) {
                     auto& column = sidebar.columnWidgets.at(i);
                     for (auto& info : column) {
                         if (info.type == WIDGET_SEARCH || info.type == WIDGET_SEPARATOR ||
-                            info.type == WIDGET_SEPARATOR_TEXT || info.isHidden || info.hideInSearch) {
+                            info.type == WIDGET_SEPARATOR_TEXT || info.isHidden || info.hideInSearch ||
+                            (fraudProtectionConcealed && IsFraudProtectionCheckbox(info))) {
                             continue;
                         }
                         std::string widgetStr = std::string(info.name) + info.options->tooltip;
@@ -260,8 +332,10 @@ uint32_t Menu::DrawSearchResults(std::string& menuSearchText) {
             }
         }
         for (auto& entry : extraSearchWidgets) {
-            if (entry.info.type == WIDGET_SEARCH || entry.info.type == WIDGET_SEPARATOR ||
-                entry.info.type == WIDGET_SEPARATOR_TEXT || entry.info.isHidden || entry.info.hideInSearch) {
+            if (!IsSidebarVisible(entry.menuName, entry.sidebarName) ||
+                entry.info.type == WIDGET_SEARCH || entry.info.type == WIDGET_SEPARATOR ||
+                entry.info.type == WIDGET_SEPARATOR_TEXT || entry.info.isHidden || entry.info.hideInSearch ||
+                (fraudProtectionConcealed && IsFraudProtectionCheckbox(entry.info))) {
                 continue;
             }
             std::string widgetStr =
@@ -570,6 +644,8 @@ void Menu::MenuDrawItem(WidgetInfo& widget, UIWidgets::Colors menuThemeIndex) {
 
 void Menu::Draw() {
     if (!IsVisible()) {
+        fraudProtectionDownPresses = 0;
+        restoreFraudProtectionFocus = fraudProtectionConcealed;
         return;
     }
     DrawElement();
@@ -589,7 +665,11 @@ void Menu::DrawElement() {
 
     if (navigateToWidget) {
         if (menuEntries.contains(navigateMainEntry) &&
-            menuEntries.at(navigateMainEntry).sidebars.contains(navigateSidebar)) {
+            menuEntries.at(navigateMainEntry).sidebars.contains(navigateSidebar) &&
+            IsSidebarVisible(navigateMainEntry, navigateSidebar) &&
+            !(fraudProtectionConcealed && navigateWidgetName == "Fraud Protection" &&
+              std::string_view(navigateMainEntry) == "Enhancements" &&
+              std::string_view(navigateSidebar) == "Mo's Features")) {
             menuSearch.Clear();
             CVarSetString(headerCvar, navigateMainEntry);
             const char* sidebarCvar = menuEntries.at(navigateMainEntry).sidebarCvar;
@@ -672,6 +752,11 @@ void Menu::DrawElement() {
     ImGui::PushFont(OTRGlobals::Instance->fontStandardLargest);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f, 8.0f));
     std::string headerIndex = CVarGetString(headerCvar, "Settings");
+    if (!menuEntries.contains(headerIndex) || !IsHeaderVisible(headerIndex)) {
+        headerIndex = "Settings";
+        CVarSetString(headerCvar, headerIndex.c_str());
+        Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+    }
     ImVec2 pos = window->DC.CursorPos;
     float centerX = pos.x + windowWidth / 2 - (style.ItemSpacing.x * (menuEntries.size() + 1));
     std::vector<ImVec2> headerSizes;
@@ -681,6 +766,9 @@ void Menu::DrawElement() {
         headerWidth += 200.0f;
     }
     for (auto& label : menuOrder) {
+        if (!IsHeaderVisible(label)) {
+            continue;
+        }
         ImVec2 size = ImGui::CalcTextSize(label.c_str());
         headerSizes.push_back(size);
         headerWidth += size.x + style.FramePadding.x * 2 + style.ItemSpacing.x;
@@ -722,6 +810,9 @@ void Menu::DrawElement() {
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_HorizontalScrollbar);
     uint8_t curIndex = 0;
     for (auto& label : menuOrder) {
+        if (!IsHeaderVisible(label)) {
+            continue;
+        }
         if (curIndex != 0) {
             ImGui::SameLine();
         }
@@ -815,7 +906,7 @@ void Menu::DrawElement() {
     ImGui::SameLine();
     UIWidgets::ButtonOptions options = {};
     options.size = UIWidgets::Sizes::Inline;
-    options.tooltip = "Close Menu (Esc)";
+    options.tooltip = "Close Menu";
     if (UIWidgets::Button(ICON_FA_TIMES_CIRCLE, options)) {
         ToggleVisibility();
 
@@ -847,7 +938,7 @@ void Menu::DrawElement() {
     const char* sidebarCvar = menuEntries.at(headerIndex).sidebarCvar;
 
     std::string sectionIndex = CVarGetString(sidebarCvar, "");
-    if (!sidebar->contains(sectionIndex)) {
+    if (!sidebar->contains(sectionIndex) || !IsSidebarVisible(headerIndex, sectionIndex)) {
         sectionIndex = menuEntries.at(headerIndex).sidebarOrder.at(0);
     }
     float sectionCenterX = pos.x + (sidebarWidth / 2);
@@ -856,6 +947,9 @@ void Menu::DrawElement() {
     ImGui::BeginChild((menuEntries.at(headerIndex).label + " Section").c_str(), { sidebarWidth, columnHeight * 3 },
                       ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize, ImGuiWindowFlags_NoTitleBar);
     for (auto& sidebarLabel : menuEntries.at(headerIndex).sidebarOrder) {
+        if (!IsSidebarVisible(headerIndex, sidebarLabel)) {
+            continue;
+        }
         std::string nextIndex = "";
         UIWidgets::PushStyleButton(menuThemeIndex);
         if (sectionIndex != sidebarLabel) {
@@ -939,7 +1033,11 @@ void Menu::DrawElement() {
             }
             // for (auto& entryName : sidebar->at(sectionIndex).sidebarOrder) {
             for (auto& entry : sidebar->at(sectionIndex).columnWidgets.at(i)) {
-                MenuDrawItem(entry, menuThemeIndex);
+                if (IsFraudProtectionCheckbox(entry)) {
+                    DrawFraudProtection(entry);
+                } else {
+                    MenuDrawItem(entry, menuThemeIndex);
+                }
             }
             //}
             if (useColumns) {

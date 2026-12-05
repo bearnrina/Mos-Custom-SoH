@@ -71,4 +71,9 @@ typedef struct GetItemEntry {
     /* 0x11 */ uint16_t drawModIndex; // Will be a copy of modIndex unless the item is an ice trap. Needed for particles
                                       // to function on ice traps.
     CustomDrawFunc drawFunc;
+    uint16_t insuranceCheck; // Stable check plus one, zero for ordinary offers.
+    uint16_t equipmentCheck; // Local World equipment receipt, encoded as check plus one.
+    uint8_t equipmentSaleCommitted; // The shop committed this grant before presentation.
+    uint8_t equipmentTreasureFlag; // Native chest flag plus one, set at equipment delivery.
+    uint8_t equipmentScene;
 } GetItemEntry; // size = 0x11

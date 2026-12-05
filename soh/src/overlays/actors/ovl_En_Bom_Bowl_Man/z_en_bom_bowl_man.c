@@ -1,5 +1,7 @@
+#include "soh/Enhancements/randomizer/BombchuBag.h"
 #include "soh/Enhancements/randomizer/LocalWorldShuffle.h"
 #include "z_en_bom_bowl_man.h"
+#include "soh/OTRGlobals.h"
 #include "vt.h"
 #include "overlays/actors/ovl_En_Syateki_Niw/z_en_syateki_niw.h"
 #include "overlays/actors/ovl_En_Ex_Item/z_en_ex_item.h"
@@ -395,7 +397,7 @@ static s16 sPrizeRot[] = { 0x4268, 0x4268, -0x03E8, 0x0000, 0x4268, 0x0000 };
 
 void EnBomBowMan_ChooseShowPrize(EnBomBowlMan* this, PlayState* play) {
     s16 prizeTemp;
-    s32 pad;
+    s32 usePurpleRupeeFallback = false;
 
     SkelAnime_Update(&this->skelAnime);
 
@@ -432,6 +434,18 @@ void EnBomBowMan_ChooseShowPrize(EnBomBowlMan* this, PlayState* play) {
             this->prizeIndex = BREG(7) - 1;
         }
 
+        if ((this->prizeIndex == EXITEM_PURPLE_RUPEE_BOWLING ||
+             this->prizeIndex == EXITEM_BOMBCHUS_BOWLING || this->prizeIndex == EXITEM_BOMBS_BOWLING) &&
+            BombchuBag_IsEnabled() && !BombchuBag_HasBag()) {
+            s32 nativeId = this->prizeIndex == EXITEM_PURPLE_RUPEE_BOWLING ? GI_RUPEE_PURPLE :
+                           this->prizeIndex == EXITEM_BOMBCHUS_BOWLING ? GI_BOMBCHUS_10 : GI_BOMBS_1;
+            s32 effectiveId = LocalWorldShuffle_GetRepeatPrize(play, nativeId);
+            if (!BombchuBag_CanAcquireEntry(ItemTable_RetrieveEntry(MOD_NONE, effectiveId))) {
+                this->prizeIndex = EXITEM_PURPLE_RUPEE_BOWLING;
+                usePurpleRupeeFallback = true;
+            }
+        }
+
         this->exItem = (EnExItem*)Actor_SpawnAsChild(
             &play->actorCtx, &this->actor, play, ACTOR_EN_EX_ITEM, sPrizePosOffset[this->prizeIndex].x + 148.0f,
             sPrizePosOffset[this->prizeIndex].y + 40.0f, sPrizePosOffset[this->prizeIndex].z + 300.0f, 0,
@@ -447,6 +461,7 @@ void EnBomBowMan_ChooseShowPrize(EnBomBowlMan* this, PlayState* play) {
             this->bowlPit->prizeIndex = this->prizeIndex;
         }
 
+        this->bowlPit->usePurpleRupeeFallback = usePurpleRupeeFallback;
         this->bowlPit->start = 1;
         this->minigamePlayStatus = 2;
         this->actor.textId = 0x405A;

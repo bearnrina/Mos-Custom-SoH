@@ -1,3 +1,4 @@
+#include "soh/Enhancements/MoDebugMode.h"
 #include "global.h"
 #include "vt.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
@@ -788,10 +789,8 @@ void Minimap_Draw(PlayState* play) {
 
     OPEN_DISPS(play->state.gfxCtx);
 
-    // If any of these CVars are enabled, disable toggling the minimap with L, unless gEnableMapToggle is set
-    bool enableMapToggle =
-        !(CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0) || CVarGetInteger(CVAR_CHEAT("MoonJumpOnL"), 0)) ||
-        CVarGetInteger(CVAR_DEVELOPER_TOOLS("EnableMapToggle"), 0);
+    // Debug controls reserve L unless the minimap override is enabled.
+    bool enableMapToggle = !MoDebugModeEnabled() || CVarGetInteger(CVAR_DEVELOPER_TOOLS("EnableMapToggle"), 0);
 
     if (play->pauseCtx.state < 4) {
         // Minimap margins

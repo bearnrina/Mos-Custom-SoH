@@ -1,0 +1,86 @@
+--- a/soh/src/code/z_parameter.c
++++ b/soh/src/code/z_parameter.c
+@@ -3859,6 +3859,24 @@
+     CLOSE_DISPS(gfxCtx);
+ }
+ 
++// Only the original four-button layout needs extra room below C-Up.
++// Custom HUD coordinates must be used without an additional vertical offset.
++s16 Interface_GetCItemDefaultYOffset(s32 button) {
++    if (!CVarGetInteger(CVAR_ENHANCEMENT("CUpEquip"), 0)) {
++        return 0;
++    }
++    switch (button) {
++        case 1:
++            return CVarGetInteger(CVAR_COSMETIC("HUD.CLeftButton.PosType"), ORIGINAL_LOCATION) == ORIGINAL_LOCATION ? 20 : 0;
++        case 2:
++            return CVarGetInteger(CVAR_COSMETIC("HUD.CDownButton.PosType"), ORIGINAL_LOCATION) == ORIGINAL_LOCATION ? 20 : 0;
++        case 3:
++            return CVarGetInteger(CVAR_COSMETIC("HUD.CRightButton.PosType"), ORIGINAL_LOCATION) == ORIGINAL_LOCATION ? 20 : 0;
++        default:
++            return 0;
++    }
++}
++
+ // Shared by HUD drawing and the pause-menu item equip animation.
+ // Coordinates identify the top-left corner of the fourth button background.
+ void Interface_GetCUpItemPosition(s16* x, s16* y) {
+@@ -4225,9 +4243,9 @@
+     OPEN_DISPS(play->state.gfxCtx);
+ 
+     if (CVarGetInteger(CVAR_ENHANCEMENT("CUpEquip"), 0)) {
+-        C_Left_BTN_Pos[1] += 20;
+-        C_Down_BTN_Pos[1] += 20;
+-        C_Right_BTN_Pos[1] += 20;
++        C_Left_BTN_Pos[1] += Interface_GetCItemDefaultYOffset(1);
++        C_Down_BTN_Pos[1] += Interface_GetCItemDefaultYOffset(2);
++        C_Right_BTN_Pos[1] += Interface_GetCItemDefaultYOffset(3);
+         // Keep Navi's prompt clear of the four item buttons.
+         C_Up_BTN_Pos[0] = OTRGetDimensionFromRightEdge(C_LEFT_BUTTON_X - 40);
+         C_Up_BTN_Pos[1] = 16;
+@@ -4493,7 +4511,7 @@
+             }
+ 
+             if (CVarGetInteger(CVAR_ENHANCEMENT("CUpEquip"), 0)) {
+-                ItemIconPos[temp - 1][1] += 20;
++                ItemIconPos[temp - 1][1] += Interface_GetCItemDefaultYOffset(temp);
+             }
+ 
+             if (temp == 1) {
+@@ -4762,7 +4780,7 @@
+ 
+     if (CVarGetInteger(CVAR_ENHANCEMENT("CUpEquip"), 0)) {
+         if (button >= 1 && button <= 3) {
+-            ItemIconPos[button][1] += 20;
++            ItemIconPos[button][1] += Interface_GetCItemDefaultYOffset(button);
+         } else if (button == 4) {
+             Interface_GetCUpItemPosition(&ItemIconPos[4][0], &ItemIconPos[4][1]);
+             ItemIconPos[4][0] += 2;
+@@ -5023,7 +5041,7 @@
+ 
+     if (CVarGetInteger(CVAR_ENHANCEMENT("CUpEquip"), 0)) {
+         if (button >= 1 && button <= 3) {
+-            ItemIconPos[button][1] += 20;
++            ItemIconPos[button][1] += Interface_GetCItemDefaultYOffset(button);
+         } else if (button == 4) {
+             Interface_GetCUpItemPosition(&ItemIconPos[4][0], &ItemIconPos[4][1]);
+             ItemIconPos[4][0] += 2;
+--- a/soh/src/overlays/misc/ovl_kaleido_scope/z_kaleido_item.c
++++ b/soh/src/overlays/misc/ovl_kaleido_scope/z_kaleido_item.c
+@@ -29,6 +29,7 @@
+ 
+ extern const char* _gAmmoDigit0Tex[];
+ extern void Interface_GetCUpItemPosition(s16* x, s16* y);
++extern s16 Interface_GetCItemDefaultYOffset(s32 button);
+ 
+ s8 ItemInSlotUsesAmmo(s16 slot) {
+     s16 item = gSaveContext.inventory.items[slot];
+@@ -1070,7 +1071,7 @@
+ 
+     if (CVarGetInteger(CVAR_ENHANCEMENT("CUpEquip"), 0)) {
+         for (int button = 0; button < 3; button++) {
+-            sCButtonPosY[button] += 20;
++            sCButtonPosY[button] += Interface_GetCItemDefaultYOffset(button + 1);
+         }
+         Interface_GetCUpItemPosition(&sCButtonPosX[3], &sCButtonPosY[3]);
+         sCButtonPosX[3] += 2;

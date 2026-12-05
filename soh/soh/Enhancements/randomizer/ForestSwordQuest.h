@@ -16,6 +16,7 @@ typedef char ForestSwordOwnershipFitsSave[
 extern "C" {
 #endif
 s32 ForestSwordQuest_IsEnabled(void);
+s32 ForestSwordQuest_RequiresWallet(void);
 s32 ForestSwordQuest_HasWallet(void);
 GetItemEntry ForestSwordQuest_GetWalletEntry(void);
 #ifdef __cplusplus

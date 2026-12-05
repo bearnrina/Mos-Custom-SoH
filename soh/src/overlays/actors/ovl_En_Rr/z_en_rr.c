@@ -691,23 +691,23 @@ void EnRr_Death(EnRr* this, PlayState* play) {
         osSyncPrintf(VT_FGCOL(GREEN) "「%s」が出た！！" VT_RST "\n", sDropNames[this->dropType]);
         switch (this->dropType) {
             case RR_DROP_MAGIC:
-                Item_DropCollectible(play, &dropPos, ITEM00_MAGIC_SMALL);
+                Item_DropCollectibleFromSource(play, &dropPos, ITEM00_MAGIC_SMALL, ITEM_DROP_SOURCE_ENEMY);
                 break;
             case RR_DROP_ARROW:
-                Item_DropCollectible(play, &dropPos, ITEM00_ARROWS_SINGLE);
+                Item_DropCollectibleFromOrdinarySource(play, &dropPos, ITEM00_ARROWS_SINGLE, ITEM_DROP_SOURCE_ENEMY);
                 break;
             case RR_DROP_FLEXIBLE:
                 Item_DropCollectible(play, &dropPos, ITEM00_FLEXIBLE);
                 break;
             case RR_DROP_RUPEE_PURPLE:
-                Item_DropCollectible(play, &dropPos, ITEM00_RUPEE_PURPLE);
+                Item_DropCollectibleFromOrdinarySource(play, &dropPos, ITEM00_RUPEE_PURPLE, ITEM_DROP_SOURCE_ENEMY);
                 break;
             case RR_DROP_RUPEE_RED:
-                Item_DropCollectible(play, &dropPos, ITEM00_RUPEE_RED);
+                Item_DropCollectibleFromOrdinarySource(play, &dropPos, ITEM00_RUPEE_RED, ITEM_DROP_SOURCE_ENEMY);
                 break;
             case RR_DROP_RANDOM_RUPEE:
             default:
-                Item_DropCollectibleRandom(play, &this->actor, &dropPos, 12 << 4);
+                Item_DropCollectibleRandom(play, &this->actor, &dropPos, 12 << 4, ITEM_DROP_SOURCE_ENEMY);
                 break;
         }
         Actor_Kill(&this->actor);

@@ -1,5 +1,6 @@
 #include "z_en_dodongo.h"
 #include "overlays/actors/ovl_En_Bom/z_en_bom.h"
+#include "soh/Enhancements/NewGameConfig.h"
 #include "overlays/actors/ovl_En_Bombf/z_en_bombf.h"
 #include "objects/object_dodongo/object_dodongo.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
@@ -694,7 +695,7 @@ void EnDodongo_Death(EnDodongo* this, PlayState* play) {
     if (this->timer != 0) {
         this->timer--;
         if (this->timer == 0) {
-            Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0x40);
+            Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0x40, ITEM_DROP_SOURCE_ENEMY);
             Actor_Kill(&this->actor);
         }
     }
@@ -938,6 +939,14 @@ void EnDodongo_ShiftVecRadial(s16 yaw, f32 radius, Vec3f* vec) {
 }
 
 s32 EnDodongo_AteBomb(EnDodongo* this, PlayState* play) {
+    // A retiring Field replacement cannot own an explosive. Normal bomb
+    // collision still applies, without the native explosive-swallow pointers.
+    if (play->sceneNum == SCENE_HYRULE_FIELD &&
+        gSaveContext.ship.newGameConfig.enemyRulesVersion >= NEW_GAME_HYBRID_ENEMY_RULES_V70 &&
+        this->actor.params == NEW_GAME_FIELD_DODONGO_PARAMS) {
+        return false;
+    }
+
     Actor* actor = play->actorCtx.actorLists[ACTORCAT_EXPLOSIVE].head;
     f32 dx;
     f32 dy;

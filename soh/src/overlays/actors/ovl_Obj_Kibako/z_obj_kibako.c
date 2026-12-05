@@ -70,7 +70,8 @@ void ObjKibako_SpawnCollectible(ObjKibako* this, PlayState* play) {
 
     collectible = this->actor.params & 0x1F;
     if (GameInteractor_Should(VB_SMALL_CRATE_DROP_ITEM, (collectible >= 0) && (collectible <= 0x19), this)) {
-        Item_DropCollectible(play, &this->actor.world.pos, collectible | (((this->actor.params >> 8) & 0x3F) << 8));
+        Item_DropCollectibleFromOrdinarySource(play, &this->actor.world.pos, collectible | (((this->actor.params >> 8) & 0x3F) << 8),
+                                               ITEM_DROP_SOURCE_CONTAINER);
     }
 }
 

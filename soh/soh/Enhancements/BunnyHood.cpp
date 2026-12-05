@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cmath>
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
@@ -21,16 +23,28 @@ BunnyHoodMode Ship_GetBunnyHoodMode() {
     return (BunnyHoodMode)CVarGetInteger(CVAR_BUNNY_HOOD_NAME, BUNNY_HOOD_VANILLA);
 }
 
+float Ship_GetBunnyHoodSpeedMultiplier() {
+    if (IS_RANDO && RAND_GET_OPTION(RSK_BUNNY_HOOD)) {
+        return BUNNY_HOOD_SPEED_DEFAULT;
+    }
+
+    const float speed = CVarGetFloat(CVAR_BUNNY_HOOD_SPEED_NAME, BUNNY_HOOD_SPEED_DEFAULT);
+    if (!std::isfinite(speed)) {
+        return BUNNY_HOOD_SPEED_DEFAULT;
+    }
+    return std::round(std::clamp(speed, 1.0f, 2.0f) * 20.0f) / 20.0f;
+}
+
 float Ship_GetBunnyHoodRunFactor(Player* player) {
     if (Ship_GetBunnyHoodMode() != BUNNY_HOOD_VANILLA && player->currentMask == PLAYER_MASK_BUNNY) {
-        return 1.5f;
+        return Ship_GetBunnyHoodSpeedMultiplier();
     }
     return 1.0f;
 }
 
 float Ship_GetBunnyHoodJumpFactor(Player* player) {
     if (Ship_GetBunnyHoodMode() == BUNNY_HOOD_FAST_AND_JUMP && player->currentMask == PLAYER_MASK_BUNNY) {
-        return 1.5f;
+        return Ship_GetBunnyHoodSpeedMultiplier();
     }
     return 1.0f;
 }

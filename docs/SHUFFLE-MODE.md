@@ -37,3 +37,4 @@ The rating describes item progression logic. Enemy placement and combat difficul
 The locked settings preserve the routes you accepted. Reloading and native File Select copying retain the stored version, layout, assignments and progress. Older supported files replay their recorded rules. Keep backups before an upgrade and use File Select to copy a slot.
 
 Native Enemy Randomizer, Fireproof Deku Shield and Super Tunic are suppressed in locked Shuffle Mode. Fraud Protection controls cheats and developer tools. Seed Spoiler Protection restricts the SoH menu during gameplay and allows the native pause menu and ordinary shortcut recovery at title or File Select. See [Features](FEATURES.md) and [Upgrading](UPGRADING.md).
+

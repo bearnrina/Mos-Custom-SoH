@@ -30,6 +30,7 @@ typedef struct EnSkj {
     /* 0x02D6 */ u8 unk_2D6;
     /* 0x02D7 */ u8 playerInRange;
     /* 0x02D8 */ u8 minigameState; // Upon reaching zero stops and does another action
+    /* 0x02D9 */ u8 fieldReplacement;
     /* 0x02DC */ u32 alpha;
     /* 0x02E0 */ Vec3f center;
     /* 0x02EC */ f32 unk_2EC;

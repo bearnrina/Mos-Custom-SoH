@@ -1,3 +1,4 @@
+#include "soh/Enhancements/MoDebugMode.h"
 #include "global.h"
 #include "vt.h"
 #include "regs.h"
@@ -410,13 +411,13 @@ void Graph_Update(GraphicsContext* gfxCtx, GameState* gameState) {
 
     s32 mask = CVarGetInteger("gDeveloperTools.MapSelectBtn", BTN_Z | BTN_L | BTN_R);
 
-    if (CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0)) {
-        if (CHECK_BTN_ANY(gameState->input[0].press.button, mask) &&
-            CHECK_BTN_ALL(gameState->input[0].cur.button, mask)) {
-            gSaveContext.gameMode = GAMEMODE_NORMAL;
-            SET_NEXT_GAMESTATE(gameState, Select_Init, SelectContext);
-            gameState->running = false;
-        }
+    if (MoDebugCombinationActive(MO_DEBUG_MAP_SELECT, gameState->input[0].cur.button,
+                                 gameState->input[0].press.button, mask) &&
+        MoDebugModeEnabled() && gameState->running &&
+        runFrameContext.ovl->init != Select_Init) {
+        gSaveContext.gameMode = GAMEMODE_NORMAL;
+        SET_NEXT_GAMESTATE(gameState, Select_Init, SelectContext);
+        gameState->running = false;
     }
 
     if (gIsCtrlr2Valid && PreNmiBuff_IsResetting(gAppNmiBufferPtr) && !gameState->unk_A0) {

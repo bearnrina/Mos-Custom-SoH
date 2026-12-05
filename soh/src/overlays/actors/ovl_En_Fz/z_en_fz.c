@@ -559,7 +559,7 @@ void EnFz_SetupDespawn(EnFz* this, PlayState* play) {
     this->actor.velocity.y = 0.0f;
     this->actor.speedXZ = 0.0f;
     Actor_ChangeCategory(play, &play->actorCtx, &this->actor, ACTORCAT_PROP);
-    Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0x60);
+    Item_DropCollectibleRandom(play, &this->actor, &this->actor.world.pos, 0x60, ITEM_DROP_SOURCE_ENEMY);
     this->actionFunc = EnFz_Despawn;
 }
 
@@ -721,10 +721,10 @@ void EnFz_Draw(Actor* thisx, PlayState* play) {
 
     index = (6 - this->actor.colChkInfo.health) >> 1;
 
-    // SOH [Enhancement] - With enemy health scaling, the Freezards health could cause an index out of bounds for the
-    // displayLists, so we need to recompute the index based on the scaled health (using the maximum health value) and
-    // clamp the final result for safety.
+    // The size hook can select a damage stage relative to the scaled maximum.
+    // Other health adjustments can also put raw health above the authored range.
     GameInteractor_Should(VB_FREEZARD_SCALE_HEALTH_WITH_SIZE, false, this, &index);
+    index = CLAMP(index, 0, (s32)ARRAY_COUNT(displayLists) - 1);
 
     OPEN_DISPS(play->state.gfxCtx);
 

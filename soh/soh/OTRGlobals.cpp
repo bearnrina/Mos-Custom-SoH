@@ -1,4 +1,7 @@
-﻿#include "OTRGlobals.h"
+#include "mo_product_version.h"
+#include "soh/Enhancements/MoDebugMode.h"
+#include "soh/Enhancements/randomizer/LocalWorldShuffle.h"
+#include "OTRGlobals.h"
 #include "OTRAudio.h"
 #include <algorithm>
 #include <atomic>
@@ -42,6 +45,7 @@
 #include "frame_interpolation.h"
 #include "SohGui/SohMenu.h"
 #include "SohGui/SohGui.hpp"
+#include "soh/Enhancements/Cheats/MoCheatCompatibility.h"
 #include "variables.h"
 #include "z64.h"
 #include "macros.h"
@@ -275,7 +279,7 @@ std::string portArchivePath = "";
 static bool sohArchiveVersionMatch = false;
 
 OTRGlobals::OTRGlobals() {
-    context = Ship::Context::CreateUninitializedInstance("Ship of Harkinian", appShortName, "shipofharkinian.json");
+    context = Ship::Context::CreateUninitializedInstance(MO_PRODUCT_TITLE, appShortName, "shipofharkinian.json");
 
     portArchivePath = Ship::Context::LocateFileAcrossAppDirs("soh.o2r");
     OTRVersion portArchiveVersion = DetectOTRVersion("soh.o2r", false);
@@ -307,6 +311,17 @@ OTRGlobals::OTRGlobals() {
     sohFast3dWindow =
         std::make_shared<Fast::Fast3dWindow>(std::vector<std::shared_ptr<Ship::GuiWindow>>({ sohInputEditorWindow }));
     context->InitWindow(sohFast3dWindow);
+    std::static_pointer_cast<Fast::Fast3dGui>(sohFast3dWindow->GetGui())->SetGameImageOverlay(
+        [](ImVec2 origin, ImVec2 size, float aspectRatio) {
+            if (size.x <= 0 || size.y <= 0) return;
+            const ImVec2 mouse = ImGui::GetMousePos();
+            // Fast3D centers native UI coordinates and corrects their horizontal aspect ratio.
+            const float x = 160.0f + (mouse.x - origin.x - size.x / 2) * (240.0f * aspectRatio / size.x);
+            const float y = (mouse.y - origin.y) * (240.0f / size.y);
+            if (const char* tooltip = FileChoose_GetShuffleTooltip(gGameState, x, y)) {
+                ImGui::SetTooltip("%s", UIWidgets::WrappedText(tooltip).c_str());
+            }
+        });
 
     SohGui::SetupMenu();
 
@@ -1541,6 +1556,14 @@ extern "C" void InitOTR(int argc, char* argv[]) {
     conf->RegisterVersionUpdater(std::make_shared<SOH::ConfigVersion7Updater>());
     conf->RunVersionUpdates();
 
+    if (MoResetRemainingCheats(false)) CVarSave();
+
+    // Reset only the Debug master before any gameplay or Debug shortcuts can run.
+    if (CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0)) {
+        CVarSetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0);
+        OTRGlobals::Instance->context->GetConsoleVariables()->Save();
+    }
+
     SohGui::SetupGuiElements();
     SohGui::SetupMenuElements();
 
@@ -1607,6 +1630,11 @@ extern "C" void SaveManager_ThreadPoolWait() {
 extern "C" void DeinitOTR() {
     SaveManager_ThreadPoolWait();
     WaitForRandoGeneration();
+    // The Local Item worker temporarily owns the shared randomizer graph.
+    if (LocalWorldShuffle_IsGenerating()) {
+        LocalWorldShuffle_CancelSeedReview();
+        LocalWorldShuffle_WaitForSharedState();
+    }
     OTRAudio_Exit();
     if (CVarGetInteger(CVAR_REMOTE_CROWD_CONTROL("Enabled"), 0)) {
         CrowdControl::Instance->Disable();
@@ -1687,7 +1715,7 @@ extern "C" void Graph_StartFrame() {
             break;
         }
         case KbScancode::LUS_KB_F5: {
-            if (CVarGetInteger(CVAR_CHEAT("SaveStatesEnabled"), 0) == 0) {
+            if (MoFraudProtectionEnabled() || CVarGetInteger(CVAR_CHEAT("SaveStatesEnabled"), 0) == 0) {
                 gui->GetGameOverlay()->TextDrawNotification(6.0f, true, "Save states not enabled. Check Cheats Menu.");
                 return;
             }
@@ -1707,7 +1735,7 @@ extern "C" void Graph_StartFrame() {
             break;
         }
         case KbScancode::LUS_KB_F6: {
-            if (CVarGetInteger(CVAR_CHEAT("SaveStatesEnabled"), 0) == 0) {
+            if (MoFraudProtectionEnabled() || CVarGetInteger(CVAR_CHEAT("SaveStatesEnabled"), 0) == 0) {
                 gui->GetGameOverlay()->TextDrawNotification(6.0f, true, "Save states not enabled. Check Cheats Menu.");
                 return;
             }
@@ -1721,7 +1749,7 @@ extern "C" void Graph_StartFrame() {
             break;
         }
         case KbScancode::LUS_KB_F7: {
-            if (CVarGetInteger(CVAR_CHEAT("SaveStatesEnabled"), 0) == 0) {
+            if (MoFraudProtectionEnabled() || CVarGetInteger(CVAR_CHEAT("SaveStatesEnabled"), 0) == 0) {
                 gui->GetGameOverlay()->TextDrawNotification(6.0f, true, "Save states not enabled. Check Cheats Menu.");
                 return;
             }
@@ -2464,6 +2492,7 @@ extern "C" void Gfx_TextureCacheDelete(const uint8_t* texAddr) {
 }
 
 bool SoH_HandleConfigDrop(char* filePath) {
+    LocalWorldShuffle_WaitForSharedState();
     if (SohUtils::IsStringEmpty(filePath)) {
         return false;
     }
@@ -2481,6 +2510,7 @@ bool SoH_HandleConfigDrop(char* filePath) {
             return false;
         }
 
+        const bool fraudWasEnabled = MoFraudProtectionEnabled();
         CVarClearBlock(CVAR_PREFIX_ENHANCEMENT);
         CVarClearBlock(CVAR_PREFIX_CHEAT);
         CVarClearBlock(CVAR_PREFIX_RANDOMIZER_SETTING);
@@ -2517,6 +2547,11 @@ bool SoH_HandleConfigDrop(char* filePath) {
         Rando::Settings::GetInstance()->UpdateAllOptions();
         SohGui::MarkRandomizerMenusDirty();
         gui->SaveConsoleVariablesNextFrame();
+        if (fraudWasEnabled && !MoFraudProtectionEnabled()) {
+            CVarSetInteger(CVAR_ENHANCEMENT("FraudProtection"), 1);
+        }
+        if (MoFraudProtectionEnabled()) MoResetRemainingCheats(false);
+        MoNormalizeNighttimeSkulltulas(false);
         ShipInit::Init("*");
 
         uint32_t finalHash = SohUtils::Hash(configJson.dump());

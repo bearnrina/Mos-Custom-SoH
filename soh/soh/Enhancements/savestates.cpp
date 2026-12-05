@@ -1,3 +1,4 @@
+#include "soh/Enhancements/MoDebugMode.h"
 #include <algorithm>
 #include <memory>
 
@@ -365,6 +366,10 @@ unsigned int SaveStateMgr::GetCurrentSlot(void) {
 
 void SaveStateMgr::ProcessSaveStateRequests(void) {
     while (!this->requests.empty()) {
+        if (MoFraudProtectionEnabled()) {
+            this->requests.pop();
+            continue;
+        }
         const auto& request = this->requests.front();
 
         switch (request.type) {

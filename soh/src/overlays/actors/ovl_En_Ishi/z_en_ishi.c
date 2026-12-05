@@ -266,7 +266,7 @@ void EnIshi_DropCollectible(EnIshi* this, PlayState* play) {
             dropParams = 0;
         }
 
-        Item_DropCollectibleRandom(play, NULL, &this->actor.world.pos, dropParams << 4);
+        Item_DropCollectibleRandom(play, NULL, &this->actor.world.pos, dropParams << 4, ITEM_DROP_SOURCE_CONTAINER);
     }
 }
 

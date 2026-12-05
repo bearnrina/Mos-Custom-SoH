@@ -1,4 +1,7 @@
+#include "soh/Enhancements/randomizer/BombchuBag.h"
+#include "soh/Enhancements/randomizer/GoronKeyRingsShop.h"
 #include "global.h"
+#include "soh/Enhancements/Cheats/MoCheatCompatibility.h"
 #include "MoHealingItemEffects.h"
 
 // Implemented by the banker actor; no effect outside a bank transaction.
@@ -1873,7 +1876,51 @@ u8 Return_Item(u8 itemID, ModIndex modId, ItemID returnItem) {
  * @param item
  * @return u8
  */
+static s32 sEquipmentPurchaseInProgress;
+
+s32 Inventory_EquipmentPurchaseInProgress(void) {
+    return sEquipmentPurchaseInProgress;
+}
+
+void Interface_AnimateCommittedShopDebit(PlayState* play, u16 price) {
+    if (play == NULL || price == 0) {
+        return;
+    }
+    InterfaceContext* interfaceCtx = &play->interfaceCtx;
+    if (interfaceCtx->shopRupeesFile != gSaveContext.fileNum ||
+        interfaceCtx->shopRupeesTarget != gSaveContext.rupees + price) {
+        interfaceCtx->shopRupeesRemaining = 0;
+    }
+    interfaceCtx->shopRupeesFile = gSaveContext.fileNum;
+    interfaceCtx->shopRupeesTarget = gSaveContext.rupees;
+    interfaceCtx->shopRupeesRemaining += price;
+}
+
+s32 Inventory_CommitEquipmentPurchase(PlayState* play, EquipmentShopShelf shelf, u8 item, u16 price) {
+    static const u8 shelfItems[EQUIPMENT_SHELF_COUNT] = {
+        ITEM_SHIELD_DEKU, ITEM_SHIELD_HYLIAN, ITEM_SHIELD_HYLIAN, ITEM_TUNIC_GORON, ITEM_TUNIC_ZORA,
+    };
+    if (sEquipmentPurchaseInProgress || !Inventory_EquipmentStacksEnabled() ||
+        (u32)shelf >= EQUIPMENT_SHELF_COUNT || shelfItems[shelf] != item ||
+        gSaveContext.ship.equipmentShopRestock[shelf] != 0 || !Inventory_CanBuyEquipmentCopy(item) ||
+        gSaveContext.rupeeAccumulator != 0 || gSaveContext.rupees < price) {
+        return false;
+    }
+
+    sEquipmentPurchaseInProgress = true;
+    gSaveContext.rupees -= price;
+    gSaveContext.ship.equipmentShopRestock[shelf] = EQUIPMENT_SHOP_RESTOCK_TICKS;
+    Item_Give(play, item);
+    sEquipmentPurchaseInProgress = false;
+    Interface_AnimateCommittedShopDebit(play, price);
+    return true;
+}
+
 u8 Item_Give(PlayState* play, u8 item) {
+    if (!BombchuBag_CanAcquireAmmo(item)) {
+        return ITEM_NONE;
+    }
+
     // Local shuffle can award exact upgrades out of order. Collecting a lower
     // upgrade (including the unchanged bracelet reward) must keep the higher one.
     if (IS_LOCAL_WORLD_SHUFFLE &&
@@ -2011,6 +2058,16 @@ u8 Item_Give(PlayState* play, u8 item) {
         }
 
         return Return_Item(item, MOD_NONE, ITEM_NONE);
+    } else if (Inventory_EquipmentStackMask(item) != 0) {
+        if (Inventory_EquipmentStacksEnabled()) {
+            if (!Inventory_TryAddEquipmentCopy(&gSaveContext, item)) {
+                LUSLOG_ERROR("Equipment grant blocked at quantity capacity for item %u.", item);
+                return ITEM_NONE;
+            }
+        } else {
+            Inventory_SetEquipmentCount(&gSaveContext, item, 1);
+        }
+        return Return_Item(item, MOD_NONE, ITEM_NONE);
     } else if ((item >= ITEM_SHIELD_DEKU) && (item <= ITEM_SHIELD_MIRROR)) {
         gSaveContext.inventory.equipment |= OWNED_EQUIP_FLAG(EQUIP_TYPE_SHIELD, item - ITEM_SHIELD_DEKU);
         return Return_Item(item, MOD_NONE, ITEM_NONE);
@@ -2026,11 +2083,15 @@ u8 Item_Give(PlayState* play, u8 item) {
     } else if (item == ITEM_KEY_SMALL) {
         if (gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex] < 0) {
             gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex] = 1;
-            return Return_Item(item, MOD_NONE, ITEM_NONE);
-        } else {
+        } else if (gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex] < INT8_MAX) {
             gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex]++;
+        } else {
             return Return_Item(item, MOD_NONE, ITEM_NONE);
         }
+        if (play != NULL && play->sceneNum == gSaveContext.mapIndex) {
+            GoronKeyRingsShop_RecordCollectedKey(gSaveContext.mapIndex);
+        }
+        return Return_Item(item, MOD_NONE, ITEM_NONE);
     } else if ((item == ITEM_QUIVER_30) || (item == ITEM_BOW)) {
         if (CUR_UPG_VALUE(UPG_QUIVER) == 0) {
             Inventory_ChangeUpgrade(UPG_QUIVER, 1);
@@ -2999,7 +3060,23 @@ s32 ForestSwordQuest_IsEnabled(void) {
     return !IS_RANDO && CVarGetInteger(CVAR_ENHANCEMENT("ForestSwordQuest"), 0);
 }
 
+s32 ForestSwordQuest_RequiresWallet(void) {
+    const NewGameConfigSaveData* config = &gSaveContext.ship.newGameConfig;
+    if (IS_LOCAL_WORLD_SHUFFLE && config->policy == NEW_GAME_CONFIG_LOCKED &&
+        (config->itemRulesVersion >= NEW_GAME_LOCAL_WORLD_RULES_V3 || config->itemShuffle == NEW_GAME_CONFIG_OFF) &&
+        (config->sectionVersion == NEW_GAME_CONFIG_VERSION_V3 ||
+         (config->sectionVersion == NEW_GAME_CONFIG_VERSION_V4 || config->sectionVersion == NEW_GAME_CONFIG_VERSION_V5))) {
+        return config->requireChildWallet == NEW_GAME_CONFIG_ON;
+    }
+    return ForestSwordQuest_IsEnabled();
+}
+
 s32 ForestSwordQuest_HasWallet(void) {
+    if (IS_LOCAL_WORLD_SHUFFLE && gSaveContext.ship.newGameConfig.policy == NEW_GAME_CONFIG_LOCKED &&
+        (gSaveContext.ship.newGameConfig.itemRulesVersion >= NEW_GAME_LOCAL_WORLD_RULES_V3 ||
+         (gSaveContext.ship.newGameConfig.itemShuffle == NEW_GAME_CONFIG_OFF && ForestSwordQuest_RequiresWallet()))) {
+        return Flags_GetRandomizerInf(RAND_INF_HAS_WALLET);
+    }
     // Preserve the wallet of older files that already earned their sword or an upgrade.
     // Finding the relocated sword first must not grant a wallet on its own.
     return Flags_GetRandomizerInf(RAND_INF_HAS_WALLET) || CUR_UPG_VALUE(UPG_WALLET) > 0 ||
@@ -3017,7 +3094,7 @@ GetItemEntry ForestSwordQuest_GetWalletEntry(void) {
 }
 
 void Rupees_ChangeBy(s16 rupeeChange) {
-    if (rupeeChange > 0 && ForestSwordQuest_IsEnabled() && !ForestSwordQuest_HasWallet()) {
+    if (rupeeChange > 0 && ForestSwordQuest_RequiresWallet() && !ForestSwordQuest_HasWallet()) {
         return;
     }
     if (gPlayState == NULL) {
@@ -3065,6 +3142,10 @@ void GameplayStats_UpdateAmmoUsed(s16 item, s16 ammoUsed) {
 }
 
 void Inventory_ChangeAmmo(s16 item, s16 ammoChange) {
+    if (item == ITEM_BOMBCHU && ammoChange > 0 && !BombchuBag_CanAcquireAmmo(item)) {
+        return;
+    }
+
     // "Item = (%d)    Amount = (%d + %d)"
     osSyncPrintf("アイテム = (%d)    数 = (%d + %d)  ", item, AMMO(item), ammoChange);
 
@@ -5328,6 +5409,20 @@ static void Interface_UpdateVitalsHudToggle(PlayState* play) {
     }
 }
 
+static s32 Interface_IsCountingShopRupees(const InterfaceContext* interfaceCtx) {
+    return interfaceCtx->shopRupeesRemaining > 0 && interfaceCtx->shopRupeesTarget == gSaveContext.rupees &&
+           interfaceCtx->shopRupeesFile == gSaveContext.fileNum && gSaveContext.rupeeAccumulator == 0;
+}
+
+static s32 Interface_RupeeDeductionStep(s32 remaining) {
+    return remaining >= 50 ? 10 : 1;
+}
+
+static void Interface_PlayRupeeCount(void) {
+    Audio_PlaySfxGeneral(NA_SE_SY_RUPY_COUNT, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                         &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+}
+
 void Interface_Draw(PlayState* play) {
     static s16 magicArrowEffectsR[] = { 255, 100, 255 };
     static s16 magicArrowEffectsG[] = { 0, 100, 255 };
@@ -5386,7 +5481,9 @@ void Interface_Draw(PlayState* play) {
     s16 svar5;
     s16 timerId;
     bool bankCountingRupees = BankHylia_IsCountingRupees(play);
-    s16 bankRupeeAlpha = bankCountingRupees ? 255 : interfaceCtx->magicAlpha;
+    bool shopCountingRupees = !bankCountingRupees && Interface_IsCountingShopRupees(interfaceCtx);
+    s32 displayedRupees = gSaveContext.rupees + (shopCountingRupees ? interfaceCtx->shopRupeesRemaining : 0);
+    s16 rupeeAlpha = bankCountingRupees || shopCountingRupees ? 255 : interfaceCtx->magicAlpha;
     bool fullUi = !CVarGetInteger(CVAR_ENHANCEMENT("MinimalUI"), 0) || !R_MINIMAP_DISABLED || play->pauseCtx.state != 0;
     bool hideVitalsHud = CVarGetInteger(CVAR_ENHANCEMENT("Modifier2VitalsHudToggle"), 0) && (sHudToggleStage != 0);
     bool hideButtons = CVarGetInteger(CVAR_ENHANCEMENT("Modifier2VitalsHudToggle"), 0) && (sHudToggleStage == 2);
@@ -5418,7 +5515,7 @@ void Interface_Draw(PlayState* play) {
 
         Gfx_SetupDL_39Overlay(play->state.gfxCtx);
 
-        if (fullUi || bankCountingRupees) {
+        if (fullUi || bankCountingRupees || shopCountingRupees) {
             s16 PosX_RC;
             s16 PosY_RC;
             if ((bankCountingRupees || !hideVitalsHud) && GameInteractor_Should(VB_RENDER_RUPEE_COUNTER, true)) {
@@ -5503,7 +5600,7 @@ void Interface_Draw(PlayState* play) {
                     PosY_RC = PosY_RC_ori;
                     PosX_RC = PosX_RC_ori;
                 }
-                gDPSetPrimColor(OVERLAY_DISP++, 0, 0, rColor.r, rColor.g, rColor.b, bankRupeeAlpha);
+                gDPSetPrimColor(OVERLAY_DISP++, 0, 0, rColor.r, rColor.g, rColor.b, rupeeAlpha);
                 OVERLAY_DISP = Gfx_TextureIA8(OVERLAY_DISP, gRupeeCounterIconTex, 16, 16, PosX_RC, PosY_RC, 16, 16,
                                               1 << 10, 1 << 10);
             }
@@ -5609,19 +5706,19 @@ void Interface_Draw(PlayState* play) {
                 // Rupee Counter
                 gDPPipeSync(OVERLAY_DISP++);
 
-                if (gSaveContext.rupees == CUR_CAPACITY(UPG_WALLET)) {
-                    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 120, 255, 0, bankRupeeAlpha);
-                } else if (gSaveContext.rupees != 0) {
-                    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, bankRupeeAlpha);
+                if (displayedRupees == CUR_CAPACITY(UPG_WALLET)) {
+                    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 120, 255, 0, rupeeAlpha);
+                } else if (displayedRupees != 0) {
+                    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, rupeeAlpha);
                 } else {
-                    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 100, 100, 100, bankRupeeAlpha);
+                    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 100, 100, 100, rupeeAlpha);
                 }
 
                 gDPSetCombineLERP(OVERLAY_DISP++, 0, 0, 0, PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0, 0, 0, 0, PRIMITIVE,
                                   TEXEL0, 0, PRIMITIVE, 0);
 
                 interfaceCtx->counterDigits[0] = interfaceCtx->counterDigits[1] = 0;
-                interfaceCtx->counterDigits[2] = gSaveContext.rupees;
+                interfaceCtx->counterDigits[2] = displayedRupees;
 
                 if ((interfaceCtx->counterDigits[2] > 9999) || (interfaceCtx->counterDigits[2] < 0)) {
                     interfaceCtx->counterDigits[2] &= 0xDDD;
@@ -7031,12 +7128,12 @@ void Interface_Update(PlayState* play) {
 
     if (sEnvHazard == PLAYER_ENV_HAZARD_HOTROOM) {
         if (CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC) == EQUIP_VALUE_TUNIC_GORON ||
-            CVarGetInteger(CVAR_CHEAT("SuperTunic"), 0) != 0) {
+            MoSuperTunicEnabled()) {
             sEnvHazard = PLAYER_ENV_HAZARD_NONE;
         }
     } else if ((Player_GetEnvironmentalHazard(play) >= 2) && (Player_GetEnvironmentalHazard(play) < 5)) {
         if (CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC) == EQUIP_VALUE_TUNIC_ZORA ||
-            CVarGetInteger(CVAR_CHEAT("SuperTunic"), 0) != 0) {
+            MoSuperTunicEnabled()) {
             sEnvHazard = PLAYER_ENV_HAZARD_NONE;
         }
     }
@@ -7049,9 +7146,16 @@ void Interface_Update(PlayState* play) {
         (play->transitionTrigger == TRANS_TRIGGER_OFF) && (play->transitionMode == TRANS_MODE_OFF) &&
         !Play_InCsMode(play)) {}
 
+    if (Interface_IsCountingShopRupees(interfaceCtx) && !BankHylia_IsCountingRupees(play)) {
+        interfaceCtx->shopRupeesRemaining -= Interface_RupeeDeductionStep(interfaceCtx->shopRupeesRemaining);
+        Interface_PlayRupeeCount();
+    } else {
+        interfaceCtx->shopRupeesRemaining = 0;
+    }
+
     // Also handle positive changes queued directly by other enhancements.
     // Existing balances and negative purchase deductions are preserved.
-    if (gSaveContext.rupeeAccumulator > 0 && ForestSwordQuest_IsEnabled() && !ForestSwordQuest_HasWallet()) {
+    if (gSaveContext.rupeeAccumulator > 0 && ForestSwordQuest_RequiresWallet() && !ForestSwordQuest_HasWallet()) {
         gSaveContext.rupeeAccumulator = 0;
     }
     if (gSaveContext.rupeeAccumulator != 0) {
@@ -7068,22 +7172,10 @@ void Interface_Update(PlayState* play) {
                 gSaveContext.rupeeAccumulator = 0;
             }
         } else if (gSaveContext.rupees != 0) {
-            if (gSaveContext.rupeeAccumulator <= -50) {
-                gSaveContext.rupeeAccumulator += 10;
-                gSaveContext.rupees -= 10;
-
-                if (gSaveContext.rupees < 0) {
-                    gSaveContext.rupees = 0;
-                }
-
-                Audio_PlaySfxGeneral(NA_SE_SY_RUPY_COUNT, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                     &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-            } else {
-                gSaveContext.rupeeAccumulator++;
-                gSaveContext.rupees--;
-                Audio_PlaySfxGeneral(NA_SE_SY_RUPY_COUNT, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                     &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-            }
+            const s32 step = Interface_RupeeDeductionStep(-(s32)gSaveContext.rupeeAccumulator);
+            gSaveContext.rupeeAccumulator += step;
+            gSaveContext.rupees = MAX(0, gSaveContext.rupees - step);
+            Interface_PlayRupeeCount();
         } else {
             gSaveContext.rupeeAccumulator = 0;
         }

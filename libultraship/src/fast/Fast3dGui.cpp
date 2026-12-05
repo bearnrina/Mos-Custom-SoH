@@ -420,6 +420,15 @@ void Fast3dGui::DrawGame() {
         ImGui::Image(reinterpret_cast<ImTextureID>(fb), size);
     }
 
+    // Fast3D can present directly to the window without an ImGui image item.
+    const ImVec2 origin(mainPos.x + pos.x, mainPos.y + pos.y);
+    const ImVec2 end(origin.x + size.x, origin.y + size.y);
+    if (mGameImageOverlay && interpreter->mCurDimensions.height > 0 && ImGui::IsWindowHovered() &&
+        ImGui::IsMouseHoveringRect(origin, end) && !Ship::Context::GetRawInstance()->GetWindow()->IsMouseCaptured()) {
+        mGameImageOverlay(origin, size,
+                          static_cast<float>(interpreter->mCurDimensions.width) / interpreter->mCurDimensions.height);
+    }
+
     ImGui::End();
 }
 

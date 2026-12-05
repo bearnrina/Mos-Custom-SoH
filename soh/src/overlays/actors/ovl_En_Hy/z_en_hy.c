@@ -6,6 +6,7 @@
 
 #include "z_en_hy.h"
 #include "soh/Enhancements/randomizer/ForestSwordQuest.h"
+#include "soh/Enhancements/NewGameConfig.h"
 #include <stdio.h>
 #include "objects/object_aob/object_aob.h"
 #include "objects/object_ahg/object_ahg.h"
@@ -453,7 +454,7 @@ s32 BankHylia_IsCountingRupees(PlayState* play) {
 
 
 static s32 BankHylia_IsEnabled(void) {
-    return CVarGetInteger(CVAR_ENHANCEMENT("BankHylia"), 0) && (IS_VANILLA || IS_MASTER_QUEST);
+    return NewGameConfig_BankHyliaEnabled();
 }
 
 static s32 BankHylia_IsText(u16 textId) {
@@ -535,7 +536,7 @@ static s32 BankHylia_Withdraw(s32 room, s32 adult) {
 }
 
 static s32 BankHylia_WalletCapacity(void) {
-    if (ForestSwordQuest_IsEnabled() && !ForestSwordQuest_HasWallet()) {
+    if (ForestSwordQuest_RequiresWallet() && !ForestSwordQuest_HasWallet()) {
         return 0;
     }
     return CUR_CAPACITY(UPG_WALLET);
@@ -659,16 +660,18 @@ size_t BankHylia_GetMessage(u16 textId, char* buffer, size_t bufferSize) {
             text = "Welcome to Bank Hylia!" BANK_NL
                    "A new customer! Your Rupees" BANK_NL
                    "will be safe with us." BANK_PAGE
-                   "Deposit your Rupees now, and" BANK_NL
-                   "we'll double your childhood" BANK_NL
-                   "savings when you return" BANK_NL
-                   "as an adult!" BANK_PAGE
-                   "Until then, withdrawals" BANK_NL
-                   "are unavailable." BANK_EVENT;
+                   "For a limited time, we're" BANK_NL
+                   "offering participation in the" BANK_NL
+                   "child interest program!" BANK_PAGE
+                   "For every year you keep your" BANK_NL
+                   "money with us, you earn 10%" BANK_NL
+                   "interest." BANK_PAGE
+                   "The only catch is it cannot be" BANK_NL
+                   "withdrawn until you are an adult!" BANK_EVENT;
             break;
         case BANK_HYLIA_TEXT_CHILD_OFFER:
             text = "Would you like to participate" BANK_NL
-                   "in our banking program?" BANK_NL BANK_CHOICE_2
+                   "in our child interest program?" BANK_NL BANK_CHOICE_2
                    "Yes" BANK_NL "No" BANK_END;
             break;
         case BANK_HYLIA_TEXT_CHILD_DECLINE:
@@ -700,7 +703,7 @@ size_t BankHylia_GetMessage(u16 textId, char* buffer, size_t bufferSize) {
                    "A new customer! We can keep" BANK_NL
                    "your Rupees safe." BANK_PAGE
                    "Money deposited today will be" BANK_NL
-                   "available for withdrawal at" BANK_NL
+                   "available for withdraw at" BANK_NL
                    "any time in the future." BANK_EVENT;
             break;
         case BANK_HYLIA_TEXT_ADULT_OFFER:
@@ -714,26 +717,31 @@ size_t BankHylia_GetMessage(u16 textId, char* buffer, size_t bufferSize) {
         case BANK_HYLIA_TEXT_CHILD_CLOSURE:
             bank->flags |= BANK_HYLIA_CLOSURE_EXPLAINED;
             text = "Welcome back to Bank Hylia!" BANK_NL
-                   "We no longer accept deposits" BANK_NL
-                   "in this era." BANK_PAGE
-                   "Return as an adult to" BANK_NL
-                   "withdraw your savings." BANK_EVENT;
+                   "We are no longer participating" BANK_NL
+                   "in the child interest program." BANK_PAGE
+                   "Any savings you have with us" BANK_NL
+                   "will be available for withdrawal" BANK_NL
+                   "in 7 short years." BANK_EVENT;
             break;
         case BANK_HYLIA_TEXT_GREETING:
             length = snprintf(buffer, bufferSize,
                               "How do you fare, " BANK_NAME "?" BANK_NL
                               "You have %d Rupees saved." BANK_EVENT, BankHylia_AvailableBalance());
             return length > 0 && (size_t)length < bufferSize ? (size_t)length : 0;
-        case BANK_HYLIA_TEXT_MENU:
-            text = "What do you want to do?" BANK_NL BANK_CHOICE_3
-                   "Deposit All" BANK_NL
-                   "Fill Wallet" BANK_NL
-                   "Cancel" BANK_END;
-            break;
+        case BANK_HYLIA_TEXT_MENU: {
+            s32 walletSpace = MAX(0, BankHylia_WalletCapacity() - gSaveContext.rupees);
+            const char* withdrawalLabel = BankHylia_AvailableBalance() > walletSpace ? "Fill Wallet" : "Withdraw All";
+            length = snprintf(buffer, bufferSize,
+                              "What do you want to do?" BANK_NL BANK_CHOICE_3
+                              "Deposit All" BANK_NL
+                              "%s" BANK_NL
+                              "Cancel" BANK_END, withdrawalLabel);
+            return length > 0 && (size_t)length < bufferSize ? (size_t)length : 0;
+        }
         case BANK_HYLIA_TEXT_CHILD_MENU:
             text = "What do you want to do?" BANK_NL BANK_CHOICE_3
                    "Deposit All" BANK_NL
-                   "Withdraw (Unavailable)" BANK_NL
+                   "Withdrawal (Unavailable)" BANK_NL
                    "Cancel" BANK_END;
             break;
         case BANK_HYLIA_TEXT_FAREWELL:

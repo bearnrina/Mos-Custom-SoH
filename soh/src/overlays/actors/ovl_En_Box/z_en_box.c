@@ -1,3 +1,5 @@
+#include "soh/Enhancements/randomizer/LocalWorldWalletRules.h"
+#include "soh/Enhancements/randomizer/BombchuBag.h"
 #include "z_en_box.h"
 #include "soh/Enhancements/randomizer/ForestSwordQuest.h"
 #include "soh/Enhancements/randomizer/LocalWorldShuffle.h"
@@ -164,8 +166,17 @@ void EnBox_ClipToGround(EnBox* this, PlayState* play) {
 }
 
 static s32 EnBox_QuestIsOpen(EnBox* this, PlayState* play) {
+    if (this->forestSwordQuestReward == FOREST_SWORD_REWARD_WALLET &&
+        IS_LOCAL_WORLD_SHUFFLE &&
+        (gSaveContext.ship.newGameConfig.itemRulesVersion == NEW_GAME_LOCAL_WORLD_RULES_V3 ||
+         (gSaveContext.ship.newGameConfig.itemShuffle == NEW_GAME_CONFIG_OFF && ForestSwordQuest_RequiresWallet()))) {
+        return Flags_GetRandomizerInf(RAND_INF_HAS_WALLET);
+    }
     if (LocalWorldShuffle_HasCheck(&this->dyna.actor, play, this->dyna.actor.params)) {
         return LocalWorldShuffle_IsCollected(&this->dyna.actor, play, this->dyna.actor.params);
+    }
+    if (LocalWorldShuffle_IsTheaterChest(&this->dyna.actor, play, this->dyna.actor.params)) {
+        return false;
     }
     if (this->forestSwordQuestReward == FOREST_SWORD_REWARD_SWORD) {
         return Flags_GetRandomizerInf(RAND_INF_OBTAINED_LOST_WOODS_SWORD_CHEST);
@@ -193,9 +204,19 @@ void EnBox_Init(Actor* thisx, PlayState* play2) {
     func_8003ECA8(play, &play->colCtx.dyna, this->dyna.bgId);
 
     this->forestSwordQuestReward = FOREST_SWORD_REWARD_NONE;
-    if (!IS_RANDO && play->sceneNum == SCENE_GROTTOS && thisx->params == FOREST_SWORD_CHEST_PARAMS) {
+    if (LocalWorldShuffle_IsTheaterChest(thisx, play, thisx->params)) {
+        if (!LocalWorldShuffle_HasCheck(thisx, play, thisx->params)) {
+            LUSLOG_ERROR("Local Item Shuffle: Deku Theater chest has no saved placement. Reward offer blocked.");
+        }
+    } else if (!IS_RANDO && play->sceneNum == SCENE_GROTTOS && thisx->params == FOREST_SWORD_CHEST_PARAMS) {
         this->forestSwordQuestReward = FOREST_SWORD_REWARD_SWORD;
+    } else if (IS_LOCAL_WORLD_SHUFFLE && play->sceneNum == SCENE_MIDOS_HOUSE &&
+               thisx->params == 22944 && gSaveContext.ship.newGameConfig.itemShuffle == NEW_GAME_CONFIG_OFF &&
+               ForestSwordQuest_RequiresWallet()) {
+        // Enemy-only seeds have no item table. Mido's top-left chest provides the wallet.
+        this->forestSwordQuestReward = FOREST_SWORD_REWARD_WALLET;
     } else if (ForestSwordQuest_IsEnabled() && play->sceneNum == SCENE_KOKIRI_FOREST &&
+               (!IS_LOCAL_WORLD_SHUFFLE || gSaveContext.ship.newGameConfig.itemRulesVersion < NEW_GAME_LOCAL_WORLD_RULES_V4) &&
                ((thisx->params >> 5) & 0x7F) == GI_SWORD_KOKIRI) {
         this->forestSwordQuestReward = FOREST_SWORD_REWARD_WALLET;
     }
@@ -506,6 +527,15 @@ void EnBox_WaitOpen(EnBox* this, PlayState* play) {
     if (Actor_ProcessTalkRequest(&this->dyna.actor, play)) {
         return;
     }
+    if (LocalWorldShuffle_IsTheaterChest(&this->dyna.actor, play, this->dyna.actor.params)) {
+        if (!LocalWorldShuffle_HasCheck(&this->dyna.actor, play, this->dyna.actor.params)) {
+            return;
+        }
+        if (this->unk_1F4 == 0 && LocalWorldShuffle_IsCollected(&this->dyna.actor, play, this->dyna.actor.params)) {
+            EnBox_SetupAction(this, EnBox_Open);
+            return;
+        }
+    }
     if (this->unk_1F4 != 0) { // unk_1F4 is modified by player code
         linkAge = gSaveContext.linkAge;
         anim = sAnimations[(this->unk_1F4 < 0 ? 2 : 0) + linkAge];
@@ -521,11 +551,13 @@ void EnBox_WaitOpen(EnBox* this, PlayState* play) {
         }
         LocalWorldShuffle_Collect(&this->dyna.actor, play, this->dyna.actor.params);
         osSyncPrintf("Actor_Environment_Tbox_On() %d\n", this->dyna.actor.params & 0x1F);
-        if (GameInteractor_Should(VB_CHEST_SET_TREASURE_FLAG, true, this)) {
+        if (!this->getItemEntry.equipmentTreasureFlag && GameInteractor_Should(VB_CHEST_SET_TREASURE_FLAG, true, this)) {
             if (this->forestSwordQuestReward == FOREST_SWORD_REWARD_SWORD) {
                 // Grottos share treasure bits. Never set an ordinary grotto chest flag here.
                 Flags_SetRandomizerInf(RAND_INF_OBTAINED_LOST_WOODS_SWORD_CHEST);
-            } else {
+            } else if (!this->getItemEntry.insuranceCheck && !this->getItemEntry.equipmentCheck &&
+                       (play->sceneNum != SCENE_GROTTOS ||
+                        !LocalWorldShuffle_HasCheck(&this->dyna.actor, play, this->dyna.actor.params))) {
                 Flags_SetTreasure(play, this->dyna.actor.params & 0x1F);
             }
         }
@@ -541,6 +573,10 @@ void EnBox_WaitOpen(EnBox* this, PlayState* play) {
             }
             if (LocalWorldShuffle_HasCheck(&this->dyna.actor, play, this->dyna.actor.params)) {
                 GetItemEntry entry = this->getItemEntry;
+                if (gSaveContext.ship.newGameConfig.itemRulesVersion >= NEW_GAME_LOCAL_WORLD_RULES_V3) {
+                    entry = LocalWorldShuffle_GetEntry(&this->dyna.actor, play, this->dyna.actor.params);
+                    this->getItemEntry = entry;
+                }
                 if (!LocalWorldShuffle_CanCollect(&this->dyna.actor, play, this->dyna.actor.params)) {
                     this->dyna.actor.textId = TEXT_LOCAL_WORLD_LOCKED_CHEST;
                     Actor_OfferTalk(&this->dyna.actor, play, 50.0f);
@@ -548,7 +584,15 @@ void EnBox_WaitOpen(EnBox* this, PlayState* play) {
                 }
                 entry.getItemId = -ABS(entry.getItemId);
                 GiveItemEntryFromActor(&this->dyna.actor, play, entry, 50.0f, 10.0f);
+            } else if (this->forestSwordQuestReward == FOREST_SWORD_REWARD_WALLET &&
+                       play->sceneNum == SCENE_MIDOS_HOUSE) {
+                GetItemEntry entry = this->getItemEntry;
+                entry.getItemId = -ABS(entry.getItemId);
+                GiveItemEntryFromActor(&this->dyna.actor, play, entry, 50.0f, 10.0f);
             } else {
+                if (!IS_RANDO && !BombchuBag_CanAcquireEntry(ItemTable_RetrieveEntry(MOD_NONE, offeredItemId))) {
+                    return;
+                }
                 Actor_OfferGetItemNearby(&this->dyna.actor, play, -offeredItemId);
             }
             if (this->forestSwordQuestReward == FOREST_SWORD_REWARD_WALLET &&

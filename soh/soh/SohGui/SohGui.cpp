@@ -8,6 +8,14 @@
 #include <imgui.h>
 
 #include "SohGui.hpp"
+#include "global.h"
+#include "fast/Fast3dWindow.h"
+#include "fast/debug/GfxDebugger.h"
+#include "soh/Enhancements/MoDebugMode.h"
+#include "soh/Enhancements/Cheats/MoCheatCompatibility.h"
+#include "soh/ShipInit.hpp"
+#include <array>
+#include <string_view>
 
 #ifdef __APPLE__
 #include <fast/backends/gfx_metal.h>
@@ -120,12 +128,51 @@ std::shared_ptr<SohMenu> GetSohMenu() {
     return mSohMenu;
 }
 
+static void ApplyFraudProtection() {
+    if (!MoFraudProtectionEnabled()) {
+        return;
+    }
+    if (MoResetRemainingCheats(true)) CVarSave();
+    if (CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0)) {
+        CVarSetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0);
+        Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+    }
+    auto window = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetRawInstance()->GetWindow());
+    if (window) {
+        auto debugger = window->GetGfxDebugger();
+        if (debugger && (debugger->IsDebugging() || debugger->IsDebuggingRequested())) {
+            debugger->ResumeGame();
+        }
+    }
+}
+
+static RegisterShipInitFunc fraudProtectionInit(ApplyFraudProtection, { CVAR_ENHANCEMENT("FraudProtection") });
+
 void SetupMenu() {
     auto gui = Ship::Context::GetRawInstance()->GetWindow()->GetGui();
     // Always boot with the port menu closed, regardless of its last saved visibility.
     CVarSetInteger(CVAR_WINDOW("Menu"), 0);
     mSohMenu = std::make_shared<SohMenu>(CVAR_WINDOW("Menu"), "Port Menu");
     gui->SetMenu(mSohMenu);
+    gui->SetWindowAccessPolicy([](const std::string& name) {
+        if (!MoFraudProtectionEnabled()) {
+            return true;
+        }
+        static constexpr std::array<std::string_view, 15> developerWindows = {
+            "Console", "Console##SoH", "Stats", "Stats##Soh", "Save Editor", "Hook Debugger", "Collision Viewer",
+            "Actor Viewer", "Display List Viewer", "Value Viewer", "Message Viewer", "GfxDebugger##SoH",
+            "GfxDebugger", "Gfx Debugger", "Event Debugger"
+        };
+        return std::find(developerWindows.begin(), developerWindows.end(), name) == developerWindows.end();
+    });
+    gui->SetMenuAccessPolicy(
+        [] {
+            return CVarGetInteger(CVAR_SETTING("SeedSpoilerProtection"), 0) && gPlayState != nullptr &&
+                   gSaveContext.gameMode != GAMEMODE_TITLE_SCREEN && gSaveContext.gameMode != GAMEMODE_FILE_SELECT;
+        },
+        [](const std::shared_ptr<Ship::GuiWindow>& window) {
+            return window == mNotificationWindow || window == mTimeDisplayWindow || window == mInputViewer;
+        });
 
     mModalWindow = std::make_shared<SohModalWindow>(CVAR_WINDOW("ModalWindow"), "Modal Window");
     gui->AddGuiWindow(mModalWindow);
