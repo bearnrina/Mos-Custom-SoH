@@ -1,0 +1,39 @@
+# Installation and upgrades · Windows x64
+
+Mo's Custom Ship of Harkinian v0.4.0 Beta
+
+Use 64-bit Windows with an up-to-date graphics driver and a writable local folder. This package has no ROM extractor assets. You need compatible game archives from your own supported copy of Ocarina of Time.
+
+## Start in a new folder
+
+1. Locate the Windows x64 binary ZIP and its matching checksum.
+2. Compare the ZIP’s SHA-256 with the release checksum. In PowerShell, run `Get-FileHash -Algorithm SHA256 .\Mos-Custom-SoH-v0.4.0-Beta-Windows-x64.zip` in the download folder.
+3. Extract the entire ZIP into a new folder you can write to, outside Temp, OneDrive and protected installation folders. Do not run from inside the ZIP. Keep soh.exe and soh.o2r from the same release.
+4. Follow one of the game-data routes below. All game data must come from your own legally obtained compatible copy.
+
+## If you already have compatible archives
+
+Copy oot.o2r for Original or oot-mq.o2r for Master Quest next to soh.exe. Supply both for Mixed and access to both layouts. Select only modes supported by your data. Existing compatible archives do not require an assets directory. Keep the originals backed up. Never rename a ROM or a port archive to imitate a game archive.
+
+## If you need to generate archives
+
+Check your own dump against the [supported hash list](https://github.com/HarbourMasters/Shipwright/blob/develop/docs/supportedHashes.json) for the corresponding extractor version. Verify compatibility with the selected release. Use a legitimate compatible Ship of Harkinian distribution with its complete matching extraction assets. Start its extractor in a separate writable folder and follow the prompts for your supported dump. Repeat for the other layout if needed. Copy the resulting compatible game archives using the instructions above.
+
+Keep game data private. An empty assets directory cannot extract a ROM.
+
+## Optional mods and fanfare
+
+Start once without mods. Close the game before adding compatible packs under mods. For example, put your own Fanfare-Mix.o2r in mods/Audio and restart. The supported Dungeon Appears recording is recognized by its sequence, sound font, sample definitions and both audio channels. A renamed pack with the same resources works. A missing channel, edited recording or unsupported revision leaves Enter Zelda as the summoning fanfare. No extra setting is required. If a mod causes startup trouble, try a fresh copy of the package with only your game archives.
+
+## Upgrade without losing progress
+
+Close the game. Back up the entire old folder, including Save, shipofharkinian.json, imgui.ini, presets, mods and your game archives. Keep that backup untouched. Install in a different folder and confirm a clean start before transferring copies of your saves with both games closed. Check the slot, mode, inventory and progression. Retain the original game-data combination for every file.
+
+Use fresh defaults first. Reapply your settings and controller mappings or test a copy of the old configuration separately. Keep the new executable and port archive together. Do not overwrite new binaries with the old folder. Add optional mods one at a time, checking their supported game version. The integrated quest requires no standalone Gregforce pack. For problems, return to the intact old installation and its original saves. Downgrading an updated save is not guaranteed.
+
+## Startup help
+
+- Run soh.exe. Use Escape for the default menu and check the controller bindings. The game creates local configuration as needed.
+- For a missing or incompatible archive, check names, versions, location and ZIP extraction. A missing port archive requires a fresh matching release download.
+- For a write error, choose a folder permitted by Windows or ask the administrator for an approved location. Controlled Folder Access can restrict Documents. Leave Defender and security policy enabled.
+- If startup fails after restoring preferences or mods, test a separate fresh installation with just the required archives. Keep all backups. Report the exact message, version and layout through [Issues](https://github.com/bearnrina/Mos-Custom-SoH/issues) with private information removed.

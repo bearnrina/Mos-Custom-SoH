@@ -1,0 +1,90 @@
+{
+  "dr_libs": {
+    "origin": "https://github.com/mackron/dr_libs.git",
+    "revision": "da35f9d6c7374a95353fd1df1d394d44ab66cf01",
+    "changes": []
+  },
+  "imgui": {
+    "origin": "https://github.com/ocornut/imgui.git",
+    "revision": "4806a1924ff6181180bf5e4b8b79ab4394118875",
+    "changes": [
+      "backends/imgui_impl_metal.mm",
+      "backends/imgui_impl_sdl2.cpp",
+      "docs/CHANGELOG.txt",
+      "imconfig.h"
+    ]
+  },
+  "libgfxd": {
+    "origin": "https://github.com/glankk/libgfxd.git",
+    "revision": "008f73dca8ebc9151b205959b17773a19c5bd0da",
+    "changes": []
+  },
+  "monocypher": {
+    "origin": "https://github.com/LoupVaillant/Monocypher.git",
+    "revision": "0d85f98c9d9b0227e42cf795cb527dff372b40a4",
+    "changes": []
+  },
+  "prism": {
+    "origin": "https://github.com/KiritoDv/prism-processor.git",
+    "revision": "1de054450e7b3c5f777d2e3dfcb228ad120c329d",
+    "changes": []
+  },
+  "stormlib": {
+    "origin": "https://github.com/ladislav-zezula/StormLib.git",
+    "revision": "28c9b4be3f23c6b3a5ff55cacac7dbe5b9cdc4fc",
+    "changes": [
+      "src/SBaseCommon.cpp",
+      "src/SFileCreateArchive.cpp",
+      "src/SFileListFile.cpp",
+      "src/StormLib.h"
+    ]
+  },
+  "threadpool": {
+    "origin": "https://github.com/bshoshany/thread-pool.git",
+    "revision": "097aa718f25d44315cadb80b407144ad455ee4f9",
+    "changes": []
+  },
+  "tinyxml2": {
+    "origin": "https://github.com/leethomason/tinyxml2.git",
+    "revision": "321ea883b7190d4e85cae5512a12e5eaa8f8731f",
+    "changes": []
+  },
+  "yaml-cpp": {
+    "origin": "https://github.com/jbeder/yaml-cpp.git",
+    "revision": "56e3bb550c91fd7005566f19c079cb7a503223cf",
+    "changes": []
+  },
+  "zlib": {
+    "origin": "https://github.com/madler/zlib.git",
+    "revision": "51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf",
+    "changes": [
+      "zconf.h"
+    ]
+  },
+  "stb": {
+    "origin": "https://github.com/nothings/stb",
+    "revision": "0bc88af4de5fb022db643c2d8e549a0927749354"
+  },
+  "libultraship": {
+    "origin": "https://github.com/kenix3/libultraship.git",
+    "revision": "62e973aeb4a53ad4d22bb91e2d9373ecdfcd246c",
+    "changes": [
+      "cmake/dependencies/common.cmake",
+      "include/fast/Fast3dGui.h",
+      "include/ship/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.h",
+      "include/ship/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.h",
+      "include/ship/window/gui/Gui.h",
+      "src/fast/Fast3dGui.cpp",
+      "src/ship/Context.cpp",
+      "src/ship/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.cpp",
+      "src/ship/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.cpp",
+      "src/ship/resource/ResourceManager.cpp",
+      "src/ship/window/gui/Gui.cpp"
+    ]
+  },
+  "torch": {
+    "origin": "https://github.com/HarbourMasters/Torch.git",
+    "revision": "2ab12fe9660aec04e02ee89fe81baed304a1a1d6",
+    "changes": []
+  }
+}

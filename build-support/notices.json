@@ -1,0 +1,234 @@
+[
+  {
+    "component": "bzip2",
+    "version": "1.0.8",
+    "license": "bzip2 license",
+    "origin": "https://github.com/libarchive/bzip2",
+    "notice": "bzip2-1.0.8.txt",
+    "noticeSHA256": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3"
+  },
+  {
+    "component": "fmt",
+    "version": "12.2.0",
+    "license": "MIT",
+    "origin": "https://github.com/fmtlib/fmt",
+    "notice": "fmt-12.2.0.txt",
+    "noticeSHA256": "a65fcc5a1095fc33cc37e4fff69366e49d7e92f613558a2b95ed1b70e33758b4"
+  },
+  {
+    "component": "glew",
+    "version": "2.3.1",
+    "license": "BSD/MIT/Khronos notices",
+    "origin": "https://github.com/nigels-com/glew",
+    "notice": "glew-2.3.1.txt",
+    "noticeSHA256": "8991cd11befec7c6a63662700f03c0cc42e864b6e77c7e70b80297c951a7f0ff"
+  },
+  {
+    "component": "glfw3",
+    "version": "3.5.1",
+    "license": "zlib/libpng",
+    "origin": "https://github.com/glfw/glfw",
+    "notice": "glfw3-3.5.1.txt",
+    "noticeSHA256": "149704059b5d0bf551637e50042dd4de9c2cae921021f6636298911e3a5f9462"
+  },
+  {
+    "component": "libogg",
+    "version": "1.3.6",
+    "license": "BSD-3-Clause",
+    "origin": "https://github.com/xiph/ogg",
+    "notice": "libogg-1.3.6.txt",
+    "noticeSHA256": "d2ab5758336489da61c12cc5bb757da5339c4ae9001f9bb0562b4370249af814"
+  },
+  {
+    "component": "libvorbis",
+    "version": "1.3.7",
+    "license": "BSD-3-Clause",
+    "origin": "https://github.com/xiph/vorbis",
+    "notice": "libvorbis-1.3.7.txt",
+    "noticeSHA256": "ec1815db59fcd302846df949d7424876cb2e2dc5ed1606c5fb0b36787b1cf43a"
+  },
+  {
+    "component": "libzip",
+    "version": "1.11.4",
+    "license": "BSD-3-Clause",
+    "origin": "https://github.com/nih-at/libzip",
+    "notice": "libzip-1.11.4.txt",
+    "noticeSHA256": "01c022eca6d566e2e8792fd0f091a28653b2a608319922bcd4de91c49d1438e1"
+  },
+  {
+    "component": "opus",
+    "version": "1.6.1",
+    "license": "BSD-3-Clause and patent notices",
+    "origin": "https://github.com/xiph/opus",
+    "notice": "opus-1.6.1.txt",
+    "noticeSHA256": "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551"
+  },
+  {
+    "component": "opusfile",
+    "version": "0.12+20221121",
+    "license": "BSD-3-Clause",
+    "origin": "https://github.com/xiph/opusfile",
+    "notice": "opusfile-0.12+202.txt",
+    "noticeSHA256": "0267ae795ab744c4e0f9c45e249440fdf2e75dac8c804f36066b28649bf74aaf"
+  },
+  {
+    "component": "sdl2",
+    "version": "2.32.10",
+    "license": "zlib",
+    "origin": "https://github.com/libsdl-org/SDL",
+    "notice": "sdl2-2.32.10.txt",
+    "noticeSHA256": "97f35b302b361680ec1e891e95d2d52097bb95abff361434916d99dc1305f127"
+  },
+  {
+    "component": "sdl2-net",
+    "version": "2.2.0",
+    "license": "zlib",
+    "origin": "https://github.com/libsdl-org/SDL_net",
+    "notice": "sdl2-net-2.2.0.txt",
+    "noticeSHA256": "fcb07e07ac6bc8b2fcf047b50431ef4ebe5b619d7ca7c82212018309a9067426"
+  },
+  {
+    "component": "spdlog",
+    "version": "1.17.0",
+    "license": "MIT",
+    "origin": "https://github.com/gabime/spdlog",
+    "notice": "spdlog-1.17.0.txt",
+    "noticeSHA256": "d678c20826e1392578508e1c78649a1e3c31bda05ef4388d967dbd654461b140"
+  },
+  {
+    "component": "zlib",
+    "version": "1.3.2",
+    "license": "zlib",
+    "origin": "https://github.com/madler/zlib",
+    "notice": "zlib-1.3.2.txt",
+    "noticeSHA256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+  },
+  {
+    "component": "nlohmann-json",
+    "version": "3.12.0",
+    "license": "MIT",
+    "origin": "https://github.com/nlohmann/json",
+    "notice": "nlohmann-json-3.12.0.txt",
+    "noticeSHA256": "46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603"
+  },
+  {
+    "component": "libultraship",
+    "version": "62e973aeb4a53ad4d22bb91e2d9373ecdfcd246c",
+    "license": "MIT",
+    "origin": "https://github.com/kenix3/libultraship",
+    "notice": "libultraship-62e973ae.txt",
+    "noticeSHA256": "3ca080653574082e8c543e5f2d1943decb6a7ada7c5d2acf7d6c8fd86c05c64b"
+  },
+  {
+    "component": "Fast3D",
+    "version": "62e973aeb4a53ad4d22bb91e2d9373ecdfcd246c",
+    "license": "MIT",
+    "origin": "https://github.com/kenix3/libultraship",
+    "notice": "Fast3D-62e973ae.txt",
+    "noticeSHA256": "808faa10a50787360b857ebc169f5a07e3098573c043300868b18d1cea5b6b7c"
+  },
+  {
+    "component": "Torch",
+    "version": "2ab12fe9660aec04e02ee89fe81baed304a1a1d6",
+    "license": "MIT",
+    "origin": "https://github.com/HarbourMasters/Torch",
+    "notice": "Torch-2ab12fe9.txt",
+    "noticeSHA256": "53d12b9e48635c58f4ade856724acbb4630298bd33ba8038139f9c31515ec2b1"
+  },
+  {
+    "component": "3drando",
+    "version": "b51a088b32dec762063a438a88a2a3b7f6d66fdb",
+    "license": "MIT",
+    "origin": "https://github.com/TestRunnerSRL/OoT-Randomizer",
+    "notice": "3drando-b51a088b.txt",
+    "noticeSHA256": "96803213ac1d242da46debc04d59ed0c966521dd0049ed594fa9f7e5b0f92941"
+  },
+  {
+    "component": "imgui",
+    "version": "4806a1924ff6181180bf5e4b8b79ab4394118875",
+    "license": "MIT",
+    "origin": "https://github.com/ocornut/imgui",
+    "notice": "imgui-4806a192.txt",
+    "noticeSHA256": "55e058cc5899e6077a819ad1005d6d1f4528f65ae100795c9692f9fa6525a8ce"
+  },
+  {
+    "component": "stormlib",
+    "version": "28c9b4be3f23c6b3a5ff55cacac7dbe5b9cdc4fc",
+    "license": "MIT",
+    "origin": "https://github.com/ladislav-zezula/StormLib",
+    "notice": "stormlib-28c9b4be.txt",
+    "noticeSHA256": "50b128e6750ed9d887e7a5748a6021238bb2f3bf34a5dd2768c410d932069e35"
+  },
+  {
+    "component": "libgfxd",
+    "version": "008f73dca8ebc9151b205959b17773a19c5bd0da",
+    "license": "MIT",
+    "origin": "https://github.com/glankk/libgfxd",
+    "notice": "libgfxd-008f73dc.txt",
+    "noticeSHA256": "54cfd153aea4cbb4c7060b6afaa35021178b9c35d063094a70fa3a5c0acf4cfd"
+  },
+  {
+    "component": "prism",
+    "version": "1de054450e7b3c5f777d2e3dfcb228ad120c329d",
+    "license": "MIT",
+    "origin": "https://github.com/KiritoDv/prism-processor",
+    "notice": "prism-1de05445.txt",
+    "noticeSHA256": "cb8c7c27f1ce67182e4e59ffce478500af2d45c044d99959eb43c4a388e265ef"
+  },
+  {
+    "component": "monocypher",
+    "version": "0d85f98c9d9b0227e42cf795cb527dff372b40a4",
+    "license": "BSD-2-Clause OR CC0-1.0",
+    "origin": "https://github.com/LoupVaillant/Monocypher",
+    "notice": "monocypher-0d85f98c.txt",
+    "noticeSHA256": "035c7355e948ce49e49f7c4e500ebabe79135f1b46080149649d144a02c23fe5"
+  },
+  {
+    "component": "tinyxml2",
+    "version": "321ea883b7190d4e85cae5512a12e5eaa8f8731f",
+    "license": "zlib",
+    "origin": "https://github.com/leethomason/tinyxml2",
+    "notice": "tinyxml2-321ea883.txt",
+    "noticeSHA256": "035a1f2fd2f6dba120f3c25cd2d04f9987f32405c847c0cb4859fe33e6148f45"
+  },
+  {
+    "component": "yaml-cpp",
+    "version": "56e3bb550c91fd7005566f19c079cb7a503223cf",
+    "license": "MIT",
+    "origin": "https://github.com/jbeder/yaml-cpp",
+    "notice": "yaml-cpp-56e3bb55.txt",
+    "noticeSHA256": "c06fd4ee9241e3b6841fcee5d471475be412c822ddf2876af17127acd426c011"
+  },
+  {
+    "component": "zlib",
+    "version": "51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf",
+    "license": "zlib",
+    "origin": "https://github.com/madler/zlib",
+    "notice": "zlib-51b7f2ab.txt",
+    "noticeSHA256": "18dbd37f0ab175c37877e9053ff870a7de2809a3e9b9673b2696aa5009264638"
+  },
+  {
+    "component": "dr_libs",
+    "version": "da35f9d6c7374a95353fd1df1d394d44ab66cf01",
+    "license": "Public-domain / MIT No Attribution alternative; verify exact header",
+    "origin": "https://github.com/mackron/dr_libs",
+    "notice": "dr_libs-da35f9d6.txt",
+    "noticeSHA256": "a13603628866863f196c0201891a6dcc8062481e83b5d686f34cf9e45ceec899"
+  },
+  {
+    "component": "threadpool",
+    "version": "097aa718f25d44315cadb80b407144ad455ee4f9",
+    "license": "MIT",
+    "origin": "https://github.com/bshoshany/thread-pool",
+    "notice": "threadpool-097aa718.txt",
+    "noticeSHA256": "fce3b1dcc557221c2f0a5dc8e987e9e9c044d080faf73de18f8db5622d985574"
+  },
+  {
+    "component": "stb_image",
+    "version": "0bc88af4de5fb022db643c2d8e549a0927749354",
+    "license": "MIT or public-domain alternative",
+    "origin": "https://github.com/nothings/stb",
+    "notice": "stb_image-0bc88af4.txt",
+    "noticeSHA256": "323eac668c422203f3c54a24e077fd2e999ac6d79ac1872e619830cb3bcb34fe"
+  }
+]

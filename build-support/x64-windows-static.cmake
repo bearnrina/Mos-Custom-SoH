@@ -1,0 +1,8 @@
+set(VCPKG_TARGET_ARCHITECTURE x64)
+set(VCPKG_CRT_LINKAGE static)
+set(VCPKG_LIBRARY_LINKAGE static)
+set(VCPKG_PROVIDED_FORTRAN ON)
+set(VCPKG_BUILD_TYPE release)
+file(TO_NATIVE_PATH "${VCPKG_ROOT_DIR}" native)
+set(VCPKG_C_FLAGS "/experimental:deterministic /pathmap:${native}=vendor /pathmap:${VCPKG_ROOT_DIR}=vendor")
+set(VCPKG_CXX_FLAGS "${VCPKG_C_FLAGS}")
