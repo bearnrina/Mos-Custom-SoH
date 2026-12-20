@@ -1321,7 +1321,6 @@ static bool FieldGuayEnabled(const PlayState* play) {
            config.enemyRulesVersion >= NEW_GAME_HYBRID_ENEMY_RULES_V29 && InheritedEnemyEncountersEnabled(config.enemyRulesVersion) &&
            gSaveContext.sceneLayer == 1 && !LINK_IS_ADULT && !IS_DAY &&
            !FieldGuayHasIncompatibleAssets(config.enemyRulesVersion) &&
-           !CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemySizes"), 0) &&
            !NewGameConfig_Validate(&config, gSaveContext.ship.quest.id);
 }
 
@@ -4399,8 +4398,7 @@ static bool Rules66FieldSpawnerScene(PlayState* play) {
            play->sceneNum == SCENE_HYRULE_FIELD && play->roomCtx.curRoom.num == 0 &&
            !LINK_IS_ADULT && gSaveContext.gameMode == 0 && gSaveContext.sceneLayer <= 1 &&
            IS_LOCAL_WORLD_SHUFFLE && !NewGameConfig_LakeDiagnostic() &&
-           !CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemies"), 0) &&
-           !CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemySizes"), 0);
+           !CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemies"), 0);
 }
 
 static bool Rules78AdultFieldScene(PlayState* play) {
@@ -4410,8 +4408,7 @@ static bool Rules78AdultFieldScene(PlayState* play) {
            LINK_IS_ADULT && gSaveContext.gameMode == 0 &&
            (gSaveContext.sceneLayer == SCENE_LAYER_ADULT_DAY || gSaveContext.sceneLayer == SCENE_LAYER_ADULT_NIGHT) &&
            IS_LOCAL_WORLD_SHUFFLE && !NewGameConfig_LakeDiagnostic() &&
-           !CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemies"), 0) &&
-           !CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemySizes"), 0);
+           !CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemies"), 0);
 }
 
 static bool FieldSceneBankReserved(PlayState* play, s16 bank) {
@@ -5052,6 +5049,9 @@ bool Scene_CommandSkyboxDisables(PlayState* play, SOH::ISceneCommand* cmd) {
     return false;
 }
 
+#ifdef MO_LH5
+#include "Enhancements/ExtraModes/LoachPond.h"
+#endif
 bool Scene_CommandTimeSettings(PlayState* play, SOH::ISceneCommand* cmd) {
     // SOH::SetTimeSettings* cmdTime = static_pointer_cast<SOH::SetTimeSettings>(cmd);
     SOH::SetTimeSettings* cmdTime = (SOH::SetTimeSettings*)cmd;
@@ -5061,6 +5061,13 @@ bool Scene_CommandTimeSettings(PlayState* play, SOH::ISceneCommand* cmd) {
             ((cmdTime->settings.hour + (cmdTime->settings.minute / 60.0f)) * 60.0f) / ((f32)(24 * 60) / 0x10000));
     }
 
+#ifdef MO_LH5
+    const bool pondLocked = Loach_PondLocked(play);
+    if (pondLocked) {
+        play->envCtx.timeIncrement = 0;
+        gSaveContext.skyboxTime = gSaveContext.dayTime;
+    } else
+#endif
     if (cmdTime->settings.timeIncrement != 0xFF) {
         play->envCtx.timeIncrement = cmdTime->settings.timeIncrement;
     } else {
@@ -5075,6 +5082,10 @@ bool Scene_CommandTimeSettings(PlayState* play, SOH::ISceneCommand* cmd) {
     play->envCtx.sunPos.y = (Math_CosS(gSaveContext.dayTime - 0x8000) * 120.0f) * 25.0f;
     play->envCtx.sunPos.z = (Math_CosS(gSaveContext.dayTime - 0x8000) * 20.0f) * 25.0f;
 
+#ifdef MO_LH5
+    // Preserve the incoming sky instead of selecting a fixed-hour preset.
+    if (pondLocked) return false;
+#endif
     if (((play->envCtx.timeIncrement == 0) && (gSaveContext.cutsceneIndex < 0xFFF0)) ||
         (gSaveContext.entranceIndex == ENTR_LAKE_HYLIA_WARP_PAD)) {
         gSaveContext.skyboxTime = gSaveContext.dayTime;

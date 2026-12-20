@@ -252,6 +252,12 @@ extern "C" s32 NewGameConfig_IsLayoutOrBankOnly(const NewGameConfigSaveData* c) 
 
 static const char* ValidateShuffleConfig(const NewGameConfigSaveData* c, u8 quest, bool creation) {
     if (!c) return "Missing new-game configuration.";
+#ifndef MO_LH4
+    if (c->loachEnabled) return "Hylian Loach Hunt requires the private LH4 build.";
+#endif
+    if (c->loachEnabled && (c->loachEnabled != 1 || quest != QUEST_LOCAL_WORLD_SHUFFLE ||
+        c->policy != NEW_GAME_CONFIG_LOCKED || c->sectionVersion < NEW_GAME_CONFIG_VERSION_V3))
+        return "Invalid Hunt configuration.";
     if (quest > QUEST_GREGFORCE) return "Unsupported quest identity.";
     if (quest == QUEST_GREGFORCE && c->policy != NEW_GAME_CONFIG_LEGACY)
         return "Gregforce uses its standalone quest configuration.";
@@ -370,7 +376,8 @@ static const char* ValidateShuffleConfig(const NewGameConfigSaveData* c, u8 ques
                                  c->itemShuffle == NEW_GAME_CONFIG_OFF && c->enemyShuffle == NEW_GAME_CONFIG_LOCAL;
     const bool shuffledWallet = c->itemRulesVersion == NEW_GAME_LOCAL_WORLD_RULES_V4 ||
                                 c->itemRulesVersion == NEW_GAME_LOCAL_WORLD_RULES_V5 ||
-                                c->itemRulesVersion == NEW_GAME_LOCAL_WORLD_RULES_V6;
+                                c->itemRulesVersion == NEW_GAME_LOCAL_WORLD_RULES_V6 ||
+                                c->itemRulesVersion == NEW_GAME_LOCAL_WORLD_RULES_V7;
     if ((shuffledWallet && c->requireChildWallet != NEW_GAME_CONFIG_ON) || c->requireChildWallet > NEW_GAME_CONFIG_ON ||
         ((c->sectionVersion < NEW_GAME_CONFIG_VERSION_V3 || (!hasShopChoice && !enemyOnlyWallet)) &&
          c->requireChildWallet != NEW_GAME_CONFIG_OFF))
@@ -430,7 +437,7 @@ extern "C" const char* NewGameConfig_ValidateForCreation(const NewGameConfigSave
             (NewGameConfig_GregforceEnabled(c) && layout != c->dungeonLayout))
             return "Invalid dungeon layout selection.";
         if (!c->itemShuffle && !c->enemyShuffle && !c->worldShuffle && !c->skulltulaRulesVersion &&
-            !c->customShopItems && !c->bankHylia && !c->gregforceEnabled && layout == NEW_GAME_DUNGEON_ORIGINAL)
+            !c->customShopItems && !c->bankHylia && !c->gregforceEnabled && !c->loachEnabled && layout == NEW_GAME_DUNGEON_ORIGINAL)
             return "At least one option must be enabled.";
         if (!NewGameConfig_LakeDiagnostic() &&
             ((layout != NEW_GAME_DUNGEON_MASTER_QUEST && !ResourceMgr_GameHasOriginal()) ||

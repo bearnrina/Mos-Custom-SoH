@@ -4,6 +4,7 @@
  * Description: Fish
  */
 
+#include "soh/Enhancements/ExtraModes/FishHooks.h"
 #include "z_en_fish.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "vt.h"
@@ -90,11 +91,13 @@ f32 EnFish_XZDistanceSquared(Vec3f* v1, Vec3f* v2) {
 }
 
 void EnFish_SetInWaterAnimation(EnFish* this) {
+    if (this->wildWeight) return;
     Animation_Change(&this->skelAnime, &gFishInWaterAnim, 1.0f, 0.0f, Animation_GetLastFrame(&gFishInWaterAnim),
                      ANIMMODE_LOOP_INTERP, 2.0f);
 }
 
 void EnFish_SetOutOfWaterAnimation(EnFish* this) {
+    if (this->wildWeight) return;
     Animation_Change(&this->skelAnime, &gFishOutOfWaterAnim, 1.0f, 0.0f, Animation_GetLastFrame(&gFishOutOfWaterAnim),
                      ANIMMODE_LOOP_INTERP, 2.0f);
 }
@@ -133,8 +136,14 @@ void EnFish_Init(Actor* thisx, PlayState* play) {
     EnFish* this = (EnFish*)thisx;
     s16 params = this->actor.params;
 
+    this->sourceId = params == FISH_SWIMMING_UNIQUE ? Fish_FixedSite(play, thisx) : 0;
+    this->releasedWeight = 0;
+    this->dormant = 0;
     Actor_ProcessInitChain(&this->actor, sInitChain);
-    SkelAnime_InitFlex(play, &this->skelAnime, &gFishSkel, &gFishInWaterAnim, this->jointTable, this->morphTable, 7);
+    this->wildWeight = Fish_InitWildModel(thisx, play);
+    if (!this->wildWeight) {
+        SkelAnime_InitFlex(play, &this->skelAnime, &gFishSkel, &gFishInWaterAnim, this->jointTable, this->morphTable, 7);
+    }
     Collider_InitJntSph(play, &this->collider);
     Collider_SetJntSph(play, &this->collider, &this->actor, &sJntSphInit, this->colliderItems);
     this->actor.colChkInfo.mass = 50;
@@ -733,6 +742,7 @@ void EnFish_RespawningUpdate(EnFish* this, PlayState* play) {
         if (this->respawnTimer == 20) {
             this->actor.draw = EnFish_Draw;
         } else if (this->respawnTimer == 0) {
+            if (this->wildWeight) this->wildWeight = Fish_NewWildWeight();
             Actor_SetScale(&this->actor, 0.01f);
         } else if (this->respawnTimer < 20) {
             Actor_SetScale(&this->actor, CLAMP_MAX(this->actor.scale.x + 0.001f, 0.01f));
@@ -743,6 +753,22 @@ void EnFish_RespawningUpdate(EnFish* this, PlayState* play) {
 void EnFish_Update(Actor* thisx, PlayState* play) {
     EnFish* this = (EnFish*)thisx;
 
+    // Keep the original school member under its native proximity owner. A
+    // dormant actor cannot draw, move, collide, offer or run the 400-frame timer.
+    if (this->sourceId) {
+        if (!Fish_SourceReady(this->sourceId)) {
+            thisx->parent = NULL;
+            thisx->draw = NULL;
+            this->dormant = 1;
+            return;
+        }
+        if (this->dormant) {
+            this->dormant = 0;
+            if (this->wildWeight) this->wildWeight = Fish_NewWildWeight();
+            thisx->world.pos = thisx->home.pos;
+            thisx->draw = EnFish_Draw;
+        }
+    }
     if ((D_80A17010 == NULL) && (this->actor.params == FISH_DROPPED) && (play->csCtx.state != 0) &&
         (play->csCtx.npcActions[1] != NULL)) {
         EnFish_SetCutsceneData(this);
@@ -761,7 +787,12 @@ void EnFish_Update(Actor* thisx, PlayState* play) {
 void EnFish_Draw(Actor* thisx, PlayState* play) {
     EnFish* this = (EnFish*)thisx;
 
+    if (this->sourceId && !Fish_SourceReady(this->sourceId)) return;
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
-    SkelAnime_DrawSkeletonOpa(play, &this->skelAnime, NULL, NULL, NULL);
+    if (this->wildWeight) {
+        Fish_DrawWildModel(thisx, play);
+    } else {
+        SkelAnime_DrawSkeletonOpa(play, &this->skelAnime, NULL, NULL, NULL);
+    }
     Collider_UpdateSpheres(0, &this->collider);
 }

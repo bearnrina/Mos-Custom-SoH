@@ -15,7 +15,7 @@ extern PlayState* gPlayState;
 #define CVAR_EASY_ISG_VALUE CVarGetInteger(CVAR_EASY_ISG_NAME, CVAR_EASY_ISG_DEFAULT)
 
 void OnGameFrameUpdateEasyISG() {
-    if (!GameInteractor::IsSaveLoaded(true)) {
+    if (!GameInteractor::IsToolSessionLoaded(true)) {
         return;
     }
 

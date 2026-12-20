@@ -1795,7 +1795,7 @@ void Select_Draw(SelectContext* this) {
 }
 
 void Select_Main(GameState* thisx) {
-    if (MoFraudProtectionEnabled()) {
+    if (MoDeveloperToolsBlocked()) {
         thisx->running = false;
         SET_NEXT_GAMESTATE(thisx, TitleSetup_Init, GameState);
         return;

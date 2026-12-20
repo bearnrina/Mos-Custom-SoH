@@ -8,7 +8,8 @@ struct Fishing;
 
 typedef struct Fishing {
     /* 0x0000 */ Actor actor;
-    /* 0x014C */ char unk_14C[0x004];
+    /* 0x014C */ u8 pondSite; // 0 for all stock actors, otherwise one-based Hunt habitat ID.
+    /* 0x014D */ char unk_14D[3];
     /* 0x0150 */ u8 isLoach;
     /* 0x0151 */ u8 lilyTimer; // if near lily and >0, lily moves. Move more if >20
     /* 0x0152 */ u8 unk_152;

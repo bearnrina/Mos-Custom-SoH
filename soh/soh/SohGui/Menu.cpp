@@ -208,11 +208,12 @@ bool ModernMenuHeaderEntry(std::string label) {
 }
 
 static bool IsHeaderVisible(std::string_view label) {
-    return label != "Dev Tools" || !MoFraudProtectionEnabled();
+    return label != "Dev Tools" || MoPrivateDevToolsAvailable() || !MoFraudProtectionEnabled();
 }
 
 static bool IsSidebarVisible(std::string_view menuLabel, std::string_view sidebarLabel) {
     return IsHeaderVisible(menuLabel) &&
+           (menuLabel != "Dev Tools" || sidebarLabel == "General" || !MoDeveloperToolsBlocked()) &&
            (!(menuLabel == "Enhancements" && sidebarLabel == "Cheats") || !MoFraudProtectionEnabled());
 }
 

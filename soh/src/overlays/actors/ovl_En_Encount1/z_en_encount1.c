@@ -315,11 +315,10 @@ static Actor* EnEncount1_SpawnLocalChild(EnEncount1* this, PlayState* play, Vec3
         } else {
             id = H21Stalchild_Select(play, &this->actor, this->localSpawnOrdinal, &target, &targetParams, &pairable);
         }
-        Actor* child = Actor_Spawn(&play->actorCtx, play, id, target.x, target.y, target.z, 0, 0, 0, targetParams);
+        Actor* child = Actor_SpawnFieldEnemy(play, id, target, 0, 0, targetParams);
         if ((child == NULL || child->update == NULL) && !companion && id != ACTOR_EN_SKB) {
             pairable = false;
-            child = Actor_Spawn(&play->actorCtx, play, ACTOR_EN_SKB, position.x, position.y, position.z,
-                                0, 0, 0, params);
+            child = Actor_SpawnFieldEnemy(play, ACTOR_EN_SKB, position, 0, 0, params);
         }
         if (child == NULL || child->update == NULL) {
             return NULL;
@@ -363,8 +362,7 @@ static bool EnEncount1_TryTwilight(EnEncount1* this, PlayState* play) {
     if (actor < 0) return false;
     Vec3f playerPosition = link->world.pos;
     const s16 yaw = Math_Vec3f_Yaw(&position, &playerPosition);
-    Actor* child = Actor_Spawn(&play->actorCtx, play, actor, position.x, position.y, position.z, 0,
-                               yaw, LINK_IS_ADULT && actor != ACTOR_EN_ZF
+    Actor* child = Actor_SpawnFieldEnemy(play, actor, position, yaw, LINK_IS_ADULT && actor != ACTOR_EN_ZF
                                    ? NEW_GAME_FIELD_POPULATION_ROT_Z : 0, params);
     if (child == NULL || !child->update) return false;
     child->room = -1;
@@ -427,13 +425,13 @@ static void EnEncount1_UpdateFieldPopulation(EnEncount1* this, PlayState* play, 
         return;
     }
     yaw = Math_Vec3f_Yaw(&position, &player->actor.world.pos);
-    child = Actor_Spawn(&play->actorCtx, play, id, position.x, position.y, position.z, 0, yaw,
+    child = Actor_SpawnFieldEnemy(play, id, position, yaw,
                         phase == FIELD_POPULATION_ADULT_NIGHT && id != ACTOR_EN_ZF ?
                             NEW_GAME_FIELD_POPULATION_ROT_Z : 0, params);
     if ((child == NULL || child->update == NULL) && bubbleFallback != 0 && id != ACTOR_EN_BB) {
         id = ACTOR_EN_BB;
         params = bubbleFallback;
-        child = Actor_Spawn(&play->actorCtx, play, id, position.x, position.y, position.z, 0, yaw,
+        child = Actor_SpawnFieldEnemy(play, id, position, yaw,
                             NEW_GAME_FIELD_POPULATION_ROT_Z, params);
     }
     if (child == NULL || child->update == NULL) {

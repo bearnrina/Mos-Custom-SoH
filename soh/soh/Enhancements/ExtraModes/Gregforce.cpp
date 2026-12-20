@@ -744,6 +744,13 @@ extern "C" s32 Gregforce_IsText(u16 id) {
     return (id >= kIntroFirst && id <= kIntroLast) || id == kGreeting || id == kSilenceText || FindPage(id);
 }
 
+// These END pages lead back to a menu or a dynamic hint under controller ownership.
+extern "C" s32 Gregforce_HasReturn(PlayState* play, u16 id) {
+    if (!id || id != sTalkText || !OwnsTalk(play)) return false;
+    const auto* page = FindPage(id);
+    return page && !page->nextId && (page->returnId || id == kHintIntroLast);
+}
+
 extern "C" s32 Gregforce_AdvanceMenu(PlayState* play) {
     if (!OwnsTalk(play) || play->msgCtx.textId != sTalkText || play->msgCtx.msgMode != MSGMODE_TEXT_DONE)
         return false;
@@ -773,6 +780,7 @@ extern "C" s32 Gregforce_AdvanceMenu(PlayState* play) {
     const u16 pressed = play->state.input[0].press.button;
     if (choiceMenu && CHECK_BTN_ALL(pressed, BTN_B)) {
         if (sTalkText == 0x7FEE) {
+            Sfx_PlaySfxCentered(NA_SE_SY_CANCEL);
             Message_CloseTextbox(play);
             return true;
         }
@@ -826,6 +834,10 @@ extern "C" s32 Gregforce_AdvanceMenu(PlayState* play) {
     if (!destination || !FindPage(destination)) return false;
     const bool finishedHintIntro = sTalkText == kHintIntroLast;
     const u8 acknowledgment = destination == 0x7FEE ? sTalkAcknowledgment : 0;
+    if (choiceMenu)
+        Sfx_PlaySfxCentered((pressed & BTN_B) ? NA_SE_SY_CANCEL : NA_SE_SY_DECIDE);
+    else
+        Message_ShouldAdvance(play);
     sAuthorizedMenuPage = destination;
     Message_ContinueTextbox(play, destination);
     if (sTalkText == destination) {

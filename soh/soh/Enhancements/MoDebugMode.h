@@ -10,12 +10,18 @@
 extern "C" {
 #endif
 bool MoFraudProtectionEnabled(void);
+bool MoPrivateDevToolsAvailable(void);
 #ifdef __cplusplus
 }
 #endif
 
+static inline int MoDeveloperToolsBlocked(void) {
+    return MoFraudProtectionEnabled() &&
+           (!MoPrivateDevToolsAvailable() || !CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0));
+}
+
 static inline int MoDebugModeEnabled(void) {
-    return !MoFraudProtectionEnabled() &&
+    return (!MoFraudProtectionEnabled() || MoPrivateDevToolsAvailable()) &&
            CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0);
 }
 

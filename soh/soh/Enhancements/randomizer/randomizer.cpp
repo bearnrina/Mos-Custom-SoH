@@ -1,3 +1,4 @@
+#include "soh/Enhancements/ExtraModes/LoachQuest.h"
 #include <atomic>
 #include <fstream>
 #include <sstream>
@@ -1243,6 +1244,7 @@ extern "C" u16 Randomizer_Item_Give(PlayState* play, GetItemEntry giEntry) {
                         break;
                 }
 
+                Loach_BottleWrite(SLOT_BOTTLE_1 + i);
                 gSaveContext.inventory.items[SLOT_BOTTLE_1 + i] = bottleItem;
                 return Return_Item_Entry(giEntry, RG_NONE);
             }

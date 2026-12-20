@@ -1,3 +1,4 @@
+#include "soh/Enhancements/ExtraModes/LoachQuest.h"
 #include "soh/Enhancements/MoDebugMode.h"
 #include <algorithm>
 #include <array>
@@ -511,7 +512,7 @@ void DrawGeneralTab() {
         gSaveContext.rupees = CUR_CAPACITY(UPG_WALLET);
     }
     ImGui::Spacing();
-    ImGui::BeginDisabled(!GameInteractor::IsSaveLoaded());
+    ImGui::BeginDisabled(!GameInteractor::IsToolSessionLoaded());
     if (Button("Reset", ButtonOptions().Color(Colors::Red).Tooltip("Restore starting health, magic, wallet tier, and rupee balance"))) {
         const auto& shuffle = gSaveContext.ship.localWorldShuffle;
         const int hearts = IS_LOCAL_WORLD_SHUFFLE && shuffle.state == LOCAL_WORLD_SHUFFLE_READY
@@ -1127,6 +1128,7 @@ void DrawInventoryTab() {
                 if (ImGui::Button("##itemNonePicker",
                                   ImVec2(IMAGE_SIZE, IMAGE_SIZE) + ImGui::GetStyle().FramePadding * 2)) {
                     if (selectedIndex != SLOT_NONE) {
+                        Loach_BottleWrite(selectedIndex);
                         gSaveContext.inventory.items[selectedIndex] = ITEM_NONE;
                         if (syncButtons) {
                             SyncButtonItemsForSlot(selectedIndex);
@@ -1173,6 +1175,7 @@ void DrawInventoryTab() {
                                                   ImVec2(IMAGE_SIZE, IMAGE_SIZE), ImVec2(0, 0), ImVec2(1, 1));
                     PopStyleButton();
                     if (ret) {
+                        Loach_BottleWrite(selectedIndex);
                         gSaveContext.inventory.items[selectedIndex] = slotEntry.id;
                         if (syncButtons) {
                             SyncButtonItemsForSlot(selectedIndex);
@@ -1190,6 +1193,7 @@ void DrawInventoryTab() {
                                                      ImVec2(IMAGE_SIZE, IMAGE_SIZE), ImVec2(0, 0), ImVec2(1, 1));
                     PopStyleButton();
                     if (retRoc) {
+                        Loach_BottleWrite(selectedIndex);
                         gSaveContext.inventory.items[selectedIndex] = ITEM_ROCS_FEATHER;
                         ImGui::CloseCurrentPopup();
                     }
@@ -1224,6 +1228,7 @@ void DrawInventoryTab() {
                 // Find the last valid item for this slot
                 for (int slotIndex = 55; slotIndex >= 0; slotIndex--) {
                     if (gItemSlots[slotIndex] == index) {
+                        Loach_BottleWrite(index);
                         gSaveContext.inventory.items[index] = slotIndex;
                         break;
                     }
@@ -1243,6 +1248,7 @@ void DrawInventoryTab() {
 
     if (Button("Reset", ButtonOptions().Color(Colors::Red).Tooltip("Remove all items"))) {
         for (int32_t i = 0; i < 24; i++) {
+            Loach_BottleWrite(i);
             gSaveContext.inventory.items[i] = ITEM_NONE;
         }
         // Also clear ammo
@@ -2087,7 +2093,7 @@ void DrawEquipmentTab() {
         }
     }
     ImGui::Spacing();
-    ImGui::BeginDisabled(!GameInteractor::IsSaveLoaded());
+    ImGui::BeginDisabled(!GameInteractor::IsToolSessionLoaded());
     if (Button("Reset", ButtonOptions().Color(Colors::Red).Tooltip("Reset equipment and upgrades, retaining valid starting gear and Bombchu Bag history"))) {
         ResetEquipmentCategory();
     }
@@ -2477,7 +2483,7 @@ void DrawQuestStatusTab() {
         // Keep partial-heart progress unchanged; four pieces are represented by a full heart.
     }
     ImGui::Spacing();
-    ImGui::BeginDisabled(!GameInteractor::IsSaveLoaded());
+    ImGui::BeginDisabled(!GameInteractor::IsToolSessionLoaded());
     if (Button("Reset", ButtonOptions().Color(Colors::Red).Tooltip("Clear displayed quest items, songs, and token count"))) {
         for (int32_t i = QUEST_MEDALLION_FOREST; i <= QUEST_MEDALLION_LIGHT; ++i) {
             gSaveContext.inventory.questItems &= ~(1u << i);
@@ -2638,7 +2644,7 @@ void DrawDungeonItemsTab() {
         }
     }
     ImGui::Spacing();
-    ImGui::BeginDisabled(!GameInteractor::IsSaveLoaded());
+    ImGui::BeginDisabled(!GameInteractor::IsToolSessionLoaded());
     if (Button("Reset", ButtonOptions().Color(Colors::Red).Tooltip("Clear dungeon items and carried keys while retaining purchased Key Rings and stages"))) {
         for (int32_t dungeonIndex = SCENE_DEKU_TREE; dungeonIndex <= SCENE_INSIDE_GANONS_CASTLE; ++dungeonIndex) {
             if (dungeonIndex == SCENE_DEKU_TREE_BOSS || dungeonIndex == SCENE_DODONGOS_CAVERN_BOSS ||
@@ -2991,7 +2997,7 @@ void ResetBaseOptions() {
 
 void SaveEditorWindow::Draw() {
     // Suppress the window without changing its saved open state.
-    if (!MoFraudProtectionEnabled()) {
+    if (!MoDeveloperToolsBlocked()) {
         GuiWindow::Draw();
     }
 }

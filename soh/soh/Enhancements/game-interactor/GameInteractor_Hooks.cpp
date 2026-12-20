@@ -7,8 +7,27 @@ extern "C" {
 extern PlayState* gPlayState;
 }
 
+// Only this translation unit receives the build policy. Never search dependency roots for authorization.
+#if defined(MO_PRIVATE_DEV_TOOLS) || !defined(MO_BUILD_ACCESS)
+#error Missing or conflicting developer access policy
+#endif
+
+#if MO_BUILD_ACCESS == 1
+static const volatile char sBuildAccess[] = "1:MoSoH-Access:Private-v1";
+#elif MO_BUILD_ACCESS == 0
+static const volatile char sBuildAccess[] = "0:MoSoH-Access:Public-v1";
+#else
+#error Invalid developer access policy
+#endif
+
+bool MoPrivateDevToolsAvailable(void) {
+    // Packaging checks this same marker in the linked executable.
+    return sBuildAccess[0] == '1';
+}
+
+// FP3-A uses quest identity for every Shuffle save, independent of its option mask.
 bool MoFraudProtectionEnabled(void) {
-    return gPlayState != nullptr && gSaveContext.fileNum >= 0 && gSaveContext.fileNum < 3 && IS_LOCAL_WORLD_SHUFFLE &&
+    return !MoPrivateDevToolsAvailable() && gPlayState != nullptr && gSaveContext.fileNum >= 0 && gSaveContext.fileNum < 3 && IS_LOCAL_WORLD_SHUFFLE &&
            (gSaveContext.gameMode == GAMEMODE_NORMAL || gSaveContext.gameMode == GAMEMODE_END_CREDITS);
 }
 

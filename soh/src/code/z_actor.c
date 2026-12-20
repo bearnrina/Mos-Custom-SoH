@@ -2605,6 +2605,8 @@ u32 D_80116068[ACTORCAT_MAX] = {
     PLAYER_STATE1_TALKING | PLAYER_STATE1_DEAD | PLAYER_STATE1_IN_ITEM_CS,
 };
 
+static Actor* Actor_SpawnEntryImpl(ActorContext* actorCtx, ActorEntry* actorEntry, PlayState* play, bool fieldEnemy);
+
 void Actor_UpdateAll(PlayState* play, ActorContext* actorCtx) {
     Actor* refActor;
     Actor* actor;
@@ -2637,7 +2639,8 @@ void Actor_UpdateAll(PlayState* play, ActorContext* actorCtx) {
                                        bulkReplacements[i].params != actorEntry->params)) {
                 entry = &bulkReplacements[i];
             }
-            Actor* spawnedActor = Actor_SpawnEntry(&play->actorCtx, entry, play);
+            const bool fieldEnemy = play->sceneNum == SCENE_HYRULE_FIELD && replaceBulk && entry != actorEntry;
+            Actor* spawnedActor = Actor_SpawnEntryImpl(&play->actorCtx, entry, play, fieldEnemy);
             if (entry != actorEntry && replaceLakePair) {
                 LUSLOG_INFO("H1 Lake slot %d spawn actor=%d initialized=%d live=%d", i,
                             spawnedActor ? spawnedActor->id : -1, spawnedActor && !spawnedActor->init,
@@ -3390,8 +3393,8 @@ void Actor_FreeOverlay(ActorDBEntry* dbEntry) {
 //      array to spawn An example of what this fixes, is that it allows hookshot to be used as child
 int gMapLoading = 0;
 
-Actor* Actor_Spawn(ActorContext* actorCtx, PlayState* play, s16 actorId, f32 posX, f32 posY, f32 posZ, s16 rotX,
-                   s16 rotY, s16 rotZ, s16 params) {
+static Actor* Actor_SpawnImpl(ActorContext* actorCtx, PlayState* play, s16 actorId, f32 posX, f32 posY, f32 posZ, s16 rotX,
+                   s16 rotY, s16 rotZ, s16 params, bool fieldEnemy) {
     Actor* actor;
     s32 objBankIndex;
     u32 temp;
@@ -3436,6 +3439,9 @@ Actor* Actor_Spawn(ActorContext* actorCtx, PlayState* play, s16 actorId, f32 pos
 
     // #region SOH [ObjectExtension]
     SetActorListIndex(actor, -1);
+    if (fieldEnemy) {
+        FieldEnemy_KeepNativeSize(actor);
+    }
     // #endregion
 
     assert(dbEntry->numLoaded < 255);
@@ -3480,6 +3486,15 @@ Actor* Actor_Spawn(ActorContext* actorCtx, PlayState* play, s16 actorId, f32 pos
     GameInteractor_ExecuteOnActorSpawn(actor);
 
     return actor;
+}
+
+Actor* Actor_Spawn(ActorContext* actorCtx, PlayState* play, s16 actorId, f32 posX, f32 posY, f32 posZ, s16 rotX,
+                   s16 rotY, s16 rotZ, s16 params) {
+    return Actor_SpawnImpl(actorCtx, play, actorId, posX, posY, posZ, rotX, rotY, rotZ, params, false);
+}
+
+Actor* Actor_SpawnFieldEnemy(PlayState* play, s16 id, Vec3f position, s16 yaw, s16 rotZ, s16 params) {
+    return Actor_SpawnImpl(&play->actorCtx, play, id, position.x, position.y, position.z, 0, yaw, rotZ, params, true);
 }
 
 Actor* Actor_SpawnAsChild(ActorContext* actorCtx, Actor* parent, PlayState* play, s16 actorId, f32 posX, f32 posY,
@@ -3533,6 +3548,10 @@ void Actor_SpawnTransitionActors(PlayState* play, ActorContext* actorCtx) {
 }
 
 Actor* Actor_SpawnEntry(ActorContext* actorCtx, ActorEntry* actorEntry, PlayState* play) {
+    return Actor_SpawnEntryImpl(actorCtx, actorEntry, play, false);
+}
+
+static Actor* Actor_SpawnEntryImpl(ActorContext* actorCtx, ActorEntry* actorEntry, PlayState* play, bool fieldEnemy) {
     gMapLoading = 1;
     Actor* ret = NULL;
 
@@ -3543,9 +3562,9 @@ Actor* Actor_SpawnEntry(ActorContext* actorCtx, ActorEntry* actorEntry, PlayStat
             ret = Actor_Spawn(actorCtx, play, ACTOR_OBJ_BOMBIWA, actorEntry->pos.x, actorEntry->pos.y,
                               actorEntry->pos.z, actorEntry->rot.x, actorEntry->rot.y, actorEntry->rot.z, rockParams);
         } else if (GameInteractor_Should(VB_SPAWN_ACTOR_ENTRY, true, actorCtx, actorEntry, play, &ret)) {
-            ret = Actor_Spawn(actorCtx, play, actorEntry->id, actorEntry->pos.x, actorEntry->pos.y,
+            ret = Actor_SpawnImpl(actorCtx, play, actorEntry->id, actorEntry->pos.x, actorEntry->pos.y,
                               actorEntry->pos.z, actorEntry->rot.x, actorEntry->rot.y, actorEntry->rot.z,
-                              actorEntry->params);
+                              actorEntry->params, fieldEnemy);
         }
     }
 

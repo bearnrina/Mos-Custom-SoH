@@ -1,4 +1,7 @@
+#include <chrono>
+#include "Enhancements/ExtraModes/FishCodec.h"
 #include "soh/Enhancements/SkulltulaShuffleRules.h"
+#include "Enhancements/ExtraModes/LoachCodec.h"
 #include <ship/Context.h>
 #include <fstream>
 #include <filesystem>
@@ -44,6 +47,10 @@ extern "C" {
 #include "macros.h"
 #include <variables.h>
 }
+#include "Enhancements/ExtraModes/LoachRules.h"
+#ifdef MO_LH5
+#include "Enhancements/ExtraModes/LoachPondState.h"
+#endif
 
 extern "C" SaveContext gSaveContext;
 using namespace std::string_literals;
@@ -247,7 +254,7 @@ bool ConfigsEqual(const NewGameConfigSaveData& a, const NewGameConfigSaveData& b
            memcmp(a.worldAssignments, b.worldAssignments, sizeof(a.worldAssignments)) == 0 &&
            a.worldMasterQuest == b.worldMasterQuest && a.dungeonMqMask == b.dungeonMqMask &&
            a.gregforceEnabled == b.gregforceEnabled && a.dungeonLayout == b.dungeonLayout &&
-           a.gregforceSeed == b.gregforceSeed;
+           a.gregforceSeed == b.gregforceSeed && a.loachEnabled == b.loachEnabled;
 }
 
 // Read wide integers before narrowing: JSON booleans/floats/strings are not enums.
@@ -262,7 +269,10 @@ uint64_t ConfigInteger(const nlohmann::json& object, const char* key, uint64_t m
 }
 
 NewGameConfigSaveData ParseNewGameConfig(const nlohmann::json& section) {
-    const auto sectionVersion = ConfigInteger(section, "version", UINT32_MAX);
+    const auto wireVersion = ConfigInteger(section, "version", UINT32_MAX);
+    // The old reader must refuse a Hunt file, even if it ignores unknown optional sections.
+    const auto sectionVersion = wireVersion == 10 ? ConfigInteger(section,"shuffleVersion",9) : wireVersion;
+    if (wireVersion != 10 && section.contains("shuffleVersion")) throw ConfigRefusal("Invalid Hunt envelope.");
     if (sectionVersion < NEW_GAME_CONFIG_VERSION || sectionVersion > NEW_GAME_CONFIG_VERSION_V9)
         throw ConfigRefusal("This save uses an unsupported new-game configuration version.");
     if (!section.contains("data") || !section.at("data").is_object())
@@ -279,6 +289,7 @@ NewGameConfigSaveData ParseNewGameConfig(const nlohmann::json& section) {
     c.enemyBackend = static_cast<u16>(ConfigInteger(d, "enemyBackend", UINT16_MAX));
     c.enemyRulesVersion = static_cast<u16>(ConfigInteger(d, "enemyRulesVersion", UINT16_MAX));
     c.sectionVersion = static_cast<u8>(sectionVersion);
+    c.loachEnabled = wireVersion == 10;
     if (sectionVersion == NEW_GAME_CONFIG_VERSION_V9) {
         if (!d.contains("gregforceEnabled") || !d.at("gregforceEnabled").is_boolean() ||
             !d.at("gregforceEnabled").get<bool>())
@@ -577,7 +588,7 @@ static void LoadGregforceProgress(bool hasLocations) {
     }
 }
 
-NewGameConfigSaveData PreflightNewGameConfig(const nlohmann::json& file) {
+NewGameConfigSaveData PreflightOriginalConfig(const nlohmann::json& file) {
     if (!file.is_object()) throw ConfigRefusal("Save root must be an object.");
     if (!file.contains("sections") || !file.at("sections").is_object())
         throw ConfigRefusal("Save sections must be an object.");
@@ -590,12 +601,15 @@ NewGameConfigSaveData PreflightNewGameConfig(const nlohmann::json& file) {
         ParseEquipmentShopRestock(sections.at(equipmentShopRestockSection));
     }
     if (!sections.contains("newGameConfig")) {
+        if (sections.contains("loachHunt")) throw ConfigRefusal("Orphaned Hunt data.");
         ReadGregforceIdentity(file, {});
         if (sections.contains("progressionInsurance"))
             throw ConfigRefusal("Progression Insurance requires an owning new-game configuration.");
         return {}; // Legacy: never infer selections from CVars/payloads.
     }
     auto c = ParseNewGameConfig(sections.at("newGameConfig"));
+    if (!!c.loachEnabled != sections.contains("loachHunt")) throw ConfigRefusal("Hunt configuration mismatch.");
+    if (c.loachEnabled) LoachQuest::Read(sections,SLOT_BOTTLE_1,ITEM_FISH);
     ReadGregforceIdentity(file, c);
     const bool insuranceEnabled = ProgressionInsurance_ConfigEnabled(&c);
     if (insuranceEnabled != sections.contains("progressionInsurance"))
@@ -666,6 +680,29 @@ NewGameConfigSaveData PreflightNewGameConfig(const nlohmann::json& file) {
             throw ConfigRefusal("Locked Off configuration conflicts with dungeon shuffle data.");
     }
     return c;
+}
+
+NewGameConfigSaveData PreflightNewGameConfig(const nlohmann::json& file) {
+    const auto& sections=file.at("sections");
+    if (!OrdinaryFish::Wrapped(sections)) {
+        if (sections.contains("ordinaryFish") || sections.contains("exceptionalFish")) throw ConfigRefusal("Fish data requires its matching envelope.");
+        return PreflightOriginalConfig(file);
+    }
+    if (ConfigInteger(file,"questId",255)!=QUEST_LOCAL_WORLD_SHUFFLE || ConfigInteger(file,"version",1)!=1 ||
+        ConfigInteger(file,"fileType",UINT32_MAX)!=FILE_TYPE_SAVE_VANILLA || sections.contains("randomizer"))
+        throw ConfigRefusal("Fish data requires a Shuffle file.");
+    OrdinaryFish::Decode(sections,SLOT_BOTTLE_1,ITEM_FISH);
+    // Validate the original contract without changing the saved configuration or its rule versions.
+    auto original=file;
+    auto& blocks=original.at("sections");
+    const auto& prior=sections.at("newGameConfig").at("priorConfig");
+    if (prior.is_null()) {
+        if (!sections.contains("localWorldShuffle")) throw ConfigRefusal("Missing legacy Shuffle payload.");
+        blocks.erase("newGameConfig");
+    } else {
+        blocks["newGameConfig"]=prior;
+    }
+    return PreflightOriginalConfig(original);
 }
 
 void ConfigRefusalPopup(int fileNum, const std::string& reason) {
@@ -869,6 +906,15 @@ SaveManager::SaveManager() {
     AddLoadFunction("newGameConfig", NEW_GAME_CONFIG_VERSION_V7, []() {});
     AddLoadFunction("newGameConfig", NEW_GAME_CONFIG_VERSION_V8, []() {});
     AddLoadFunction("newGameConfig", NEW_GAME_CONFIG_VERSION_V9, []() {});
+    AddLoadFunction("newGameConfig", 10, []() {});
+    AddLoadFunction("newGameConfig", 11, []() {});
+    AddLoadFunction("newGameConfig", 12, []() {});
+    AddLoadFunction("exceptionalFish", 1, []() {});
+    AddLoadFunction("ordinaryFish", 1, []() {});
+#ifdef MO_LH5
+    AddLoadFunction("loachHunt", 2, []() {});
+#endif
+    AddLoadFunction("loachHunt", 1, []() {}); // Preflight validates before any inventory callback.
     AddLoadFunction("progressionInsurance", PROGRESSION_INSURANCE_VERSION, []() {});
     AddLoadFunction("gregIntroduction", 1, []() {
         if (!Gregforce_IsActive()) return;
@@ -2133,7 +2179,7 @@ void SaveManager::InitFileMaxed() {
 // Threaded SaveFile takes copy of gSaveContext for local unmodified storage
 
 bool SaveManager::SaveFileThreaded(int fileNum, const SaveContext& saveContext, int sectionID, uint64_t generation,
-                                   bool createOnly, std::string* error) {
+                                   LoachQuest::State hunt, const OrdinaryFish::Snapshot& fish, bool createOnly, std::string* error) {
     std::lock_guard<std::mutex> guard(saveMtx);
     auto fail = [&](const std::string& reason) { if (error) *error = reason; return false; };
     if (fileNum < 0 || fileNum >= MaxFiles || configWriteBlocked[fileNum] ||
@@ -2141,16 +2187,59 @@ bool SaveManager::SaveFileThreaded(int fileNum, const SaveContext& saveContext, 
     if (createOnly && (sectionID != SECTION_ID_BASE || saveContext.fileNum != fileNum ||
                        std::filesystem::exists(GetFileName(fileNum))))
         return fail("Create-only save requires the matching empty slot and a full snapshot.");
+    const bool shuffle=saveContext.ship.quest.id==QUEST_LOCAL_WORLD_SHUFFLE;
+    const bool full=sectionID==SECTION_ID_BASE;
+    if (shuffle && (saveContext.fileNum!=fileNum || (!createOnly && (!fish.order ||
+        fish.order<=OrdinaryFish::published.at(fileNum))))) return fail("Stale fish snapshot.");
+    std::string migration;
+    nlohmann::json prior;
     // Recheck the actual destination before any mutation, including partial saves.
     try {
         if (std::filesystem::exists(GetFileName(fileNum))) {
-            std::ifstream existing(GetFileName(fileNum));
-            nlohmann::json disk;
-            existing >> disk;
+            std::ifstream existing(GetFileName(fileNum),std::ios::binary);
+            const std::string bytes((std::istreambuf_iterator<char>(existing)),{});
+            const auto disk=nlohmann::json::parse(bytes);
             const auto persisted = PreflightNewGameConfig(disk);
+            const auto& blocks=disk.at("sections");
+            if (shuffle != (disk.value("questId",-1)==QUEST_LOCAL_WORLD_SHUFFLE))
+                throw ConfigRefusal("Shuffle file identity changed.");
+            if (shuffle) {
+                if (OrdinaryFish::Wrapped(blocks)) {
+                    prior=blocks.at("newGameConfig").at("priorConfig");
+                    const auto& loaded=saveBlock.at("sections");
+                    if (!OrdinaryFish::Wrapped(loaded) ||
+                        OrdinaryFish::CurrentEnvelope(blocks)!=OrdinaryFish::CurrentEnvelope(loaded))
+                        return fail("Reload upgraded file.");
+                    if (!OrdinaryFish::CurrentEnvelope(blocks)) {
+                        if (full) migration=bytes;
+                    } else {
+                        if (loaded.at("exceptionalFish")!=blocks.at("exceptionalFish"))
+                            return fail("Exceptional fish state changed on disk.");
+                        const auto old=OrdinaryFish::Decode(blocks,SLOT_BOTTLE_1,ITEM_FISH);
+                        if ((old.sold & fish.state.sold)!=old.sold) return fail("Stale exceptional sale.");
+                    }
+                } else {
+                    if (OrdinaryFish::Wrapped(saveBlock.at("sections"))) return fail("Refusing stale downgrade.");
+                    if (blocks.contains("newGameConfig")) prior=blocks.at("newGameConfig");
+                    if (full) migration=bytes;
+                }
+            }
             if (persisted.policy == NEW_GAME_CONFIG_LOCKED &&
                 !ConfigsEqual(persisted, saveContext.ship.newGameConfig))
                 throw ConfigRefusal("A locked save configuration cannot be changed.");
+            if (persisted.loachEnabled != saveContext.ship.newGameConfig.loachEnabled ||
+                (persisted.loachEnabled && !hunt.SuccessorOf(LoachQuest::Read(disk.at("sections"),SLOT_BOTTLE_1,ITEM_FISH))))
+                throw ConfigRefusal("Stale or mismatched Hunt snapshot.");
+            if (hunt.Owned() && disk.at("sections").at("loachHunt").at("version") == 1) {
+                const auto old = LoachQuest::Read(disk.at("sections"), SLOT_BOTTLE_1, ITEM_FISH);
+                if (!old.Pending() || sectionID != SECTION_ID_BASE || hunt.bonusItem != ITEM_BOTTLE)
+                    return fail("Claim requires a durable completed Hunt.");
+                // Keep each previous slot lifetime recoverable without overwriting older backups.
+                auto backup = GetFileName(fileNum);
+                backup += ".pre-LH6-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + ".bak";
+                if (!WriteFileSafely(backup, GetFileTempName(fileNum), disk.dump(1), true))
+                    return fail("Could not preserve the pending Hunt.");
+            }
             if (NewGameConfig_GregforceEnabled(&persisted)) {
                 const auto& progress = disk.at("sections").at("gregQuest").at("data");
                 const auto& ship = saveContext.ship;
@@ -2165,6 +2254,12 @@ bool SaveManager::SaveFileThreaded(int fileNum, const SaveContext& saveContext, 
                     (saveContext.ship.localWorldShuffle.masterQuest != 0))
                 throw ConfigRefusal("A locked enemy-only layout cannot be changed.");
         }
+        if (shuffle && !createOnly && !std::filesystem::exists(GetFileName(fileNum)))
+            return fail("Missing Shuffle destination.");
+        if (saveContext.ship.newGameConfig.loachEnabled &&
+            (saveContext.fileNum != fileNum || !hunt.Valid(&saveContext.inventory.items[SLOT_BOTTLE_1],ITEM_FISH) ||
+             (!createOnly && !std::filesystem::exists(GetFileName(fileNum)))))
+            throw ConfigRefusal("Invalid Hunt save ownership or inventory.");
         if (const char* reason = NewGameConfig_ValidateForSave(&saveContext))
             throw ConfigRefusal(reason);
         if (createOnly && saveContext.ship.quest.id == QUEST_LOCAL_WORLD_SHUFFLE &&
@@ -2223,7 +2318,14 @@ bool SaveManager::SaveFileThreaded(int fileNum, const SaveContext& saveContext, 
                                            ProgressionInsurance_OwnsLegacyTheaterSword(&saveContext)))
             throw ConfigRefusal("Invalid Progression Insurance snapshot.");
         if (!insuranceEnabled) sections.erase("progressionInsurance");
-        if (saveContext.ship.newGameConfig.policy == NEW_GAME_CONFIG_LEGACY) sections.erase("newGameConfig");
+        if (shuffle && full) {
+            sections.erase("newGameConfig");
+            sections.erase("ordinaryFish");
+            sections.erase("exceptionalFish");
+        }
+        if (shuffle && !full && sectionSaveHandlers.at(sectionID).name=="newGameConfig") return true;
+        if ((!shuffle || full) && saveContext.ship.newGameConfig.policy == NEW_GAME_CONFIG_LEGACY)
+            sections.erase("newGameConfig");
         if (sectionID != SECTION_ID_BASE && sectionSaveHandlers.at(sectionID).name == "progressionInsurance")
             return false; // Receipt history is only meaningful in the same snapshot as the inventory and native flags.
         if (sectionID != SECTION_ID_BASE && sectionSaveHandlers.at(sectionID).name == "newGameConfig" &&
@@ -2282,6 +2384,31 @@ bool SaveManager::SaveFileThreaded(int fileNum, const SaveContext& saveContext, 
             svi.func(saveContext, sectionID, false);
         }
 
+        if (saveContext.ship.newGameConfig.loachEnabled) {
+            if (sectionID == SECTION_ID_BASE) {
+                auto& cfg = sections.at("newGameConfig");
+                cfg["shuffleVersion"] = saveContext.ship.newGameConfig.sectionVersion;
+                cfg["version"] = 10;
+                sections["loachHunt"] = LoachQuest::Write(hunt);
+            }
+        } else sections.erase("loachHunt");
+        if (shuffle && full) {
+            if (createOnly && sections.contains("newGameConfig")) prior=sections.at("newGameConfig");
+            sections["newGameConfig"]={{"version",12},{"priorConfig",prior}};
+            sections["exceptionalFish"]=OrdinaryFish::EncodeRare(fish.state);
+            sections["ordinaryFish"]=OrdinaryFish::Encode(fish.state);
+        }
+        if (shuffle && !ConfigsEqual(PreflightNewGameConfig(saveBlock),saveContext.ship.newGameConfig))
+            throw ConfigRefusal("Inconsistent Shuffle publication.");
+        if (!migration.empty()) {
+            auto backup=GetFileName(fileNum);
+            backup += ".pre-FT3-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count())+".bak";
+            if (!WriteFileSafely(backup,GetFileTempName(fileNum),migration,true))
+                throw ConfigRefusal("Could not preserve the pre-FT3 save.");
+            std::ifstream check(backup,std::ios::binary);
+            if (std::string((std::istreambuf_iterator<char>(check)),{})!=migration)
+                throw ConfigRefusal("FT3 backup verification failed.");
+        }
         if (!WriteFileSafely(GetFileName(fileNum), GetFileTempName(fileNum), saveBlock.dump(1), createOnly)) {
             saveBlock = std::move(previousBlock);
             currentJsonContext = nullptr;
@@ -2292,8 +2419,16 @@ bool SaveManager::SaveFileThreaded(int fileNum, const SaveContext& saveContext, 
         currentJsonContext = nullptr;
         return fail(e.what());
     }
+#ifdef MO_LH5
+    if (sectionID == SECTION_ID_BASE && hunt.rule) LoachQuest::PublishPond(fileNum, hunt.delivered);
+#endif
+    if (shuffle && !createOnly) OrdinaryFish::published.at(fileNum)=fish.order;
     // Publication is irreversible success. A notification error must not invite an overwrite retry.
-    if (createOnly) gSaveContext = saveContext;
+    if (createOnly) {
+        gSaveContext = saveContext;
+        LoachQuest::live.Bind(hunt.rule ? fileNum : -1,hunt);
+        OrdinaryFish::Bind(shuffle ? fileNum : -1,fish.state);
+    }
     try {
         InitMeta(fileNum);
         GameInteractor::Instance->ExecuteHooks<GameInteractor::OnSaveFile>(fileNum, sectionID);
@@ -2310,7 +2445,16 @@ bool SaveManager::CreateFileFromSnapshot(int fileNum, const SaveContext& snapsho
     auto immutable = std::make_unique<SaveContext>(snapshot);
     ThreadPoolWait(); // Never wait while holding saveMtx.
     try {
-        return SaveFileThreaded(fileNum, *immutable, SECTION_ID_BASE, loadGeneration[fileNum].load(), true, &error);
+        LoachQuest::State hunt{};
+        if (snapshot.ship.newGameConfig.loachEnabled) {
+            hunt.rule = LH2::AssignmentVersion;
+            hunt.seed = LocalWorldShuffle_ReviewedSeedNumber();
+            const auto assigned = LH2::Assign(hunt.seed);
+            for (int i=0;i<5;++i) hunt.windows[i] = static_cast<u8>(assigned.bySite[i]);
+        }
+        OrdinaryFish::Snapshot fish{};
+        fish.state.held=OrdinaryFish::Historical(OrdinaryFish::Classify(&snapshot.inventory.items[SLOT_BOTTLE_1],hunt,ITEM_FISH));
+        return SaveFileThreaded(fileNum, *immutable, SECTION_ID_BASE, loadGeneration[fileNum].load(), hunt, fish, true, &error);
     } catch (const std::exception& e) {
         error = e.what();
         return false;
@@ -2320,28 +2464,64 @@ bool SaveManager::CreateFileFromSnapshot(int fileNum, const SaveContext& snapsho
 // SaveSection creates a copy of gSaveContext to prevent mid-save data modification, and passes its reference to
 // SaveFileThreaded This should never be called with threaded == false except during file creation
 void SaveManager::SaveSection(int fileNum, int sectionID, bool threaded) {
-    if (Gregforce_EndingOwnsSave(fileNum)) return;
+    RequestSection(fileNum, sectionID, threaded);
+}
+
+bool SaveManager::SaveHuntProgress(int fileNum) {
+    // Drain older snapshots before synchronously publishing the accepted conversation.
+    ThreadPoolWait();
+    return RequestSection(fileNum, SECTION_ID_BASE, false);
+}
+
+bool SaveManager::RequestSection(int fileNum, int sectionID, bool threaded) {
+    if (Gregforce_EndingOwnsSave(fileNum)) return false;
     if (ProgressionInsurance_WorldGrantInProgress() || LocalWorldShuffle_EquipmentGrantInProgress() ||
-        Inventory_EquipmentPurchaseInProgress()) return;
-    if (fileNum < 0 || fileNum >= MaxFiles || configWriteBlocked[fileNum]) return;
+        Inventory_EquipmentPurchaseInProgress()) return false;
+    if (fileNum < 0 || fileNum >= MaxFiles || configWriteBlocked[fileNum]) return false;
     const uint64_t generation = loadGeneration[fileNum].load();
     // Don't save in Boss rush.
     if (fileNum == 0xFF || fileNum == 0xFE) {
-        return;
+        return false;
     }
     // Don't save a nonexistent section
     if (sectionID >= sectionIndex) {
         SPDLOG_ERROR("SaveSection: Section ID not registered.");
-        return;
+        return false;
     }
 
+    LoachQuest::State hunt{};
+    if (gSaveContext.ship.newGameConfig.loachEnabled) {
+        if (LoachQuest::live.file != fileNum || gSaveContext.fileNum != fileNum || LoachQuest::live.writing) return false;
+        hunt = LoachQuest::live.state;
+    }
+    OrdinaryFish::Snapshot fish{};
+    if (IS_LOCAL_WORLD_SHUFFLE) {
+        if (gSaveContext.fileNum!=fileNum || OrdinaryFish::boundFile!=fileNum || OrdinaryFish::writing) return false;
+        OrdinaryFish::Reconcile(OrdinaryFish::Classify(&gSaveContext.inventory.items[SLOT_BOTTLE_1],hunt,ITEM_FISH));
+        fish={OrdinaryFish::live,++OrdinaryFish::requested};
+    }
     auto saveContext = std::make_shared<SaveContext>(gSaveContext);
+    if (hunt.Owned()) {
+        int n = 0;
+        for (auto* eq : {&saveContext->equips, &saveContext->childEquips, &saveContext->adultEquips}) {
+            auto& mask = hunt.bonusButtons[n++];
+            mask = 0;
+            for (int i=0; i<7; ++i) {
+                if (eq->cButtonSlots[i] != LOACH_BONUS_SLOT) continue;
+                if (mask || eq->buttonItems[i+1] != hunt.bonusItem) return false;
+                mask = 1 << i;
+                eq->cButtonSlots[i] = SLOT_NONE;
+                eq->buttonItems[i+1] = ITEM_NONE;
+            }
+        }
+    }
     if (threaded) {
         smThreadPool->detach_task(
-            [this, fileNum, saveContext, sectionID, generation] { SaveFileThreaded(fileNum, *saveContext, sectionID, generation); });
+            [this, fileNum, saveContext, sectionID, generation, hunt, fish] { SaveFileThreaded(fileNum, *saveContext, sectionID, generation, hunt, fish); });
     } else {
-        SaveFileThreaded(fileNum, *saveContext, sectionID, generation);
+        return SaveFileThreaded(fileNum, *saveContext, sectionID, generation, hunt, fish);
     }
+    return true;
 }
 
 void SaveManager::SaveFile(int fileNum) {
@@ -2377,6 +2557,9 @@ bool SaveManager::LoadFile(int fileNum) {
         input >> saveBlock;
         input.close();
         const auto config = PreflightNewGameConfig(saveBlock);
+        const bool fishFile=saveBlock.value("questId",-1)==QUEST_LOCAL_WORLD_SHUFFLE;
+        const auto fish=fishFile ? OrdinaryFish::Decode(saveBlock.at("sections"),SLOT_BOTTLE_1,ITEM_FISH)
+                                 : OrdinaryFish::Session{};
         const bool isGregforce = ReadGregforceIdentity(saveBlock, config);
         InitFile(false); // Refuse unsupported configuration before any initialization callback.
         if (isGregforce) gSaveContext.ship.quest.id = QUEST_GREGFORCE;
@@ -2435,6 +2618,7 @@ bool SaveManager::LoadFile(int fileNum) {
                                      GetFileName(fileNum).string(), sectionName, sectionVersion);
                         throw ConfigRefusal("Save section version is unsupported.");
                     }
+                    if (sectionName=="newGameConfig" && sectionVersion==11) continue;
                     currentJsonContext = &block.value()["data"];
                     if (currentJsonContext->empty()) {
                         continue;
@@ -2473,6 +2657,23 @@ bool SaveManager::LoadFile(int fileNum) {
         configWriteBlocked[fileNum] = false;
         InitMeta(fileNum);
         Gregforce_ResetEnding();
+        LoachQuest::live.Bind(config.loachEnabled ? fileNum : -1,config.loachEnabled ?
+            LoachQuest::Read(saveBlock.at("sections"),SLOT_BOTTLE_1,ITEM_FISH) : LoachQuest::State{});
+#ifdef MO_LH5
+        const auto& loadedHunt = LoachQuest::live.state;
+        if (loadedHunt.Owned()) {
+            int n = 0;
+            for (auto* eq : {&gSaveContext.equips, &gSaveContext.childEquips, &gSaveContext.adultEquips}) {
+                auto mask = loadedHunt.bonusButtons[n++];
+                for (int i=0; i<7; ++i) if (mask & (1<<i)) {
+                    eq->cButtonSlots[i] = LOACH_BONUS_SLOT;
+                    eq->buttonItems[i+1] = loadedHunt.bonusItem;
+                }
+            }
+        }
+        LoachQuest::PublishPond(fileNum, loadedHunt.delivered);
+#endif
+        OrdinaryFish::Bind(fishFile ? fileNum : -1,fish);
         GameInteractor::Instance->ExecuteHooks<GameInteractor::OnLoadFile>(fileNum);
         return true;
     } catch (const std::exception& e) {
@@ -3620,6 +3821,8 @@ void SaveManager::DeleteZeldaFile(int fileNum) {
     if (std::filesystem::exists(GetFileName(fileNum))) {
         std::filesystem::remove(GetFileName(fileNum));
     }
+    if (LoachQuest::live.file == fileNum) LoachQuest::live.Bind(-1,{});
+    if (OrdinaryFish::boundFile==fileNum) OrdinaryFish::Bind(-1);
     ++loadGeneration[fileNum]; // An explicit user deletion starts a new slot lifetime.
     configWriteBlocked[fileNum] = false;
     fileMetaInfo[fileNum].configBlocked = false;

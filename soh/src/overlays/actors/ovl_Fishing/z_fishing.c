@@ -20,6 +20,10 @@
 #define WATER_SURFACE_Y(play) play->colCtx.colHeader->waterBoxes->ySurface
 
 void Fishing_Init(Actor* thisx, PlayState* play);
+#ifdef MO_LH5
+#include "soh/Enhancements/ExtraModes/LoachDialogue.h"
+#include "soh/Enhancements/ExtraModes/LoachPond.h"
+#endif
 void Fishing_Destroy(Actor* thisx, PlayState* play);
 void Fishing_UpdateFish(Actor* thisx, PlayState* play);
 void Fishing_UpdateOwner(Actor* thisx, PlayState* play);
@@ -371,6 +375,13 @@ static Vec3s sEffOwnersHatRot;
 static u8 sLureMoveDelay; // a small delay between the lure hitting the water, and being able to reel.
 static s16 sRumbleDelay;
 static s16 sFishingMusicDelay;
+#ifdef MO_LH5
+static s32 sPondAmbience;
+
+static s32 Fishing_UseLakeAmbience(void) {
+    return gSaveContext.dayTime >= CLOCK_TIME(17, 0) || gSaveContext.dayTime < CLOCK_TIME(7, 0);
+}
+#endif
 static Fishing* sFishingHookedFish;
 static s16 sFishingPlayingState;
 static s16 sLureTimer; // AND'd for various effects/checks
@@ -846,6 +857,13 @@ void Fishing_Init(Actor* thisx, PlayState* play2) {
     u16 fishCount;
     s16 i;
 
+#ifdef MO_LH5
+    this->pondSite = 0;
+    if (thisx->params >= 206 && thisx->params <= 209 && Loach_PondLocked(play)) {
+        this->pondSite = thisx->params - 200;
+        thisx->params = EN_FISH_PARAM + 14;
+    }
+#endif
     this->localWorldPrizeId = GI_NONE;
     this->localWorldPrizeCheck = RC_UNKNOWN_CHECK;
     Actor_ProcessInitChain(thisx, sInitChain);
@@ -894,9 +912,16 @@ void Fishing_Init(Actor* thisx, PlayState* play2) {
 
         sOwnerTheftTimer = 20;
         play->specialEffects = sFishingEffects;
+#ifdef MO_LH5
+        gTimeSpeed = Loach_PondLocked(play) ? 0 : 1;
+#else
         gTimeSpeed = 1;
+#endif
         sFishingPlayingState = 0;
         sFishingMusicDelay = 10;
+#ifdef MO_LH5
+        sPondAmbience = Fishing_UseLakeAmbience();
+#endif
 
         Audio_QueueSeqCmd(0x1 << 28 | SEQ_PLAYER_BGM_MAIN << 24 | 0x0100FF);
 
@@ -1001,7 +1026,11 @@ void Fishing_Init(Actor* thisx, PlayState* play2) {
                         sFishInits[i].pos.z, 0, Rand_ZeroFloat(0x10000), 0, 100 + i);
         }
     } else {
-        if (!GameInteractor_Should(VB_FISHING_FISH_IS_LOACH, thisx->params >= (EN_FISH_PARAM + 15)) ||
+        if (
+#ifdef MO_LH5
+            this->pondSite >= 6 ||
+#endif
+            !GameInteractor_Should(VB_FISHING_FISH_IS_LOACH, thisx->params >= (EN_FISH_PARAM + 15)) ||
             (thisx->params == EN_FISH_AQUARIUM)) {
             SkelAnime_InitFlex(play, &this->skelAnime, &gFishingFishSkel, &gFishingFishAnim, NULL, NULL, 0);
             Animation_MorphToLoop(&this->skelAnime, &gFishingFishAnim, 0.0f);
@@ -1021,6 +1050,15 @@ void Fishing_Init(Actor* thisx, PlayState* play2) {
         } else {
             this->fishState = 10;
             this->fishStateNext = 10;
+#ifdef MO_LH5
+            if (this->pondSite >= 6) {
+                this->isLoach = 0;
+                this->perception = sFishInits[14].perception;
+                this->fishLength = Fish_PondVisitorLength(LINK_IS_CHILD);
+                Actor_SetScale(thisx, Fish_PondScale(this->pondSite));
+                return;
+            }
+#endif
 
             this->isLoach =
                 GameInteractor_Should(VB_FISHING_FISH_IS_LOACH, sFishInits[thisx->params - EN_FISH_PARAM].isLoach);
@@ -1047,6 +1085,9 @@ void Fishing_Init(Actor* thisx, PlayState* play2) {
 }
 
 void Fishing_Destroy(Actor* thisx, PlayState* play2) {
+#ifdef MO_LH5
+    Loach_EndTalk(thisx);
+#endif
     PlayState* play = play2;
     Fishing* this = (Fishing*)thisx;
 
@@ -2776,6 +2817,14 @@ void func_80B70ED4(Fishing* this, Input* input) {
     Vec3f sp28;
     f32 lineLengthSQ;
 
+#ifdef MO_LH5
+    if (this->pondSite && sFishingPlayingState != 2) return;
+    // A familiar visitor investigates casts passing near its patrol. Stock slot 14
+    // starts at zero perception, even after entering the lure pursuit state.
+    const int visitor = this->pondSite >= 6;
+#else
+    const int visitor = 0;
+#endif
     lineVec.x = sLurePos.x - this->actor.world.pos.x;
     lineVec.y = sLurePos.y - this->actor.world.pos.y;
     lineVec.z = sLurePos.z - this->actor.world.pos.z;
@@ -2794,21 +2843,21 @@ void func_80B70ED4(Fishing* this, Input* input) {
                 this->speedTarget = 5.0f;
             } else {
                 if ((CHECK_BTN_ALL(input->cur.button, BTN_A) || (sLureWigglePosY > 1.0f)) &&
-                    (lineLengthSQ < SQ(120.0f))) {
+                    (lineLengthSQ < SQ((visitor ? 185.0f : 120.0f)))) {
                     this->fishState = 2;
                     this->unk_15E = 0;
                     this->timerArray[0] = 0;
                     this->timerArray[2] = (s16)Rand_ZeroFloat(100.0f) + 100;
-                    this->perception = sFishInits[this->actor.params - EN_FISH_PARAM].perception;
+                    this->perception = visitor ? 0.75f : sFishInits[this->actor.params - EN_FISH_PARAM].perception;
                     this->rotationStep = 0.0f;
                 }
 
-                if ((this->timerArray[1] == 0) && (lineLengthSQ < SQ(70.0f))) {
+                if ((this->timerArray[1] == 0) && (lineLengthSQ < SQ((visitor ? 155.0f : 70.0f)))) {
                     this->fishState = 2;
                     this->unk_15E = 0;
                     this->timerArray[0] = 0;
                     this->timerArray[2] = (s16)Rand_ZeroFloat(100.0f) + 100;
-                    this->perception = sFishInits[this->actor.params - EN_FISH_PARAM].perception;
+                    this->perception = visitor ? 0.75f : sFishInits[this->actor.params - EN_FISH_PARAM].perception;
                     this->rotationStep = 0.0f;
                 }
             }
@@ -3009,6 +3058,10 @@ void Fishing_UpdateFish(Actor* thisx, PlayState* play2) {
     Math_ApproachS(&this->fishLimbDRotZDelta, 0, 5, 0x1F4);
 
     if (this->isLoach == 0) {
+#ifdef MO_LH5
+        if (this->pondSite >= 6) Actor_SetScale(&this->actor, Fish_PondScale(this->pondSite));
+        else
+#endif
         Actor_SetScale(&this->actor, this->fishLength * 15.0f * 0.00001f);
 
         this->fishLimbRotPhase += this->fishLimbRotPhaseStep;
@@ -3058,6 +3111,28 @@ void Fishing_UpdateFish(Actor* thisx, PlayState* play2) {
         }
     }
 
+#ifdef MO_LH5
+    if (this->pondSite >= 6 && (this->fishState < 2 || this->fishState > 6)) {
+        // Follow the tested submerged circuit until native lure targeting takes over.
+        Vec3f* pos = &this->actor.world.pos;
+        s16 angle = Math_Atan2S(pos->z - 200.0f, pos->x - 80.0f) + 0x400;
+        Vec3f ahead = { 80.0f + 260.0f * Math_SinS(angle), -58.0f, 200.0f + 260.0f * Math_CosS(angle) };
+        s16 yaw = Math_Vec3f_Yaw(pos, &ahead);
+        this->fishState = this->fishStateNext = 10;
+        this->unk_190 = 0.42f;
+        this->unk_194 = 1200.0f;
+        Math_SmoothStepToS(&this->actor.shape.rot.y, yaw, 3, 0x1000, 1);
+        this->actor.world.rot.y = this->actor.shape.rot.y;
+        this->actor.shape.rot.x = this->actor.shape.rot.z = 0;
+        this->unk_160 = this->unk_162 = this->unk_164 = this->unk_16E = 0;
+        this->actor.speedXZ = 1.5f;
+        pos->x += Math_SinS(yaw) * 1.5f;
+        pos->z += Math_CosS(yaw) * 1.5f;
+        Math_StepToF(&pos->y, ahead.y, 1.5f);
+        func_80B70ED4(this, input);
+        return;
+    }
+#endif
     switch (this->fishState) {
         case 100:
             Fishing_HandleAquariumDialog(this, play);
@@ -3399,6 +3474,10 @@ void Fishing_UpdateFish(Actor* thisx, PlayState* play2) {
                 multiplier *= 3.0f;
             }
 
+#ifdef MO_LH5
+            // Keep the native random bite, weather, lure and player input checks.
+            if (this->pondSite >= 6) multiplier *= 2.5f;
+#endif
             chance = 0.03f * multiplier;
             if (sLureEquipped == FS_LURE_SINKING) {
                 chance *= 5.0f;
@@ -3598,6 +3677,16 @@ void Fishing_UpdateFish(Actor* thisx, PlayState* play2) {
             this->actor.uncullZoneScale = 200.0f;
 
             sFishFightTime++;
+            // Recreational visitors tire sooner. Keep actual time for escape
+            // and reel lock. The 50 lb visitor would otherwise reverse the reel.
+            float reelLength = this->fishLength;
+            int staminaTime = sFishFightTime;
+#ifdef MO_LH5
+            if (this->pondSite >= 6) {
+                staminaTime *= 6;
+                reelLength = 75.0f;
+            }
+#endif
             osSyncPrintf("HIT FISH %dcm\n", (u8)this->fishLength);
 
             Math_ApproachS(&this->fishLimbDRotZDelta, 0x2AF8, 4, 0xBB8);
@@ -3625,6 +3714,9 @@ void Fishing_UpdateFish(Actor* thisx, PlayState* play2) {
                     this->fishLimbRotPhaseStep = 1.7f;
                     this->fishLimbRotPhaseMag = 7000.0f;
                     sLineHooked = 1;
+#ifdef MO_LH5
+                    if (!Fishing_UseLakeAmbience())
+#endif
                     Audio_QueueSeqCmd(SEQ_PLAYER_BGM_MAIN << 24 | NA_BGM_ENEMY | 0x800);
                     sFishingMusicDelay = 0;
 
@@ -3732,14 +3824,14 @@ void Fishing_UpdateFish(Actor* thisx, PlayState* play2) {
                         }
 
                         if (this->isLoach == 0) {
-                            sRodReelingSpeed = 1.0f - (this->fishLength * 0.00899f);
+                            sRodReelingSpeed = 1.0f - (reelLength * 0.00899f);
                         } else {
-                            sRodReelingSpeed = 1.0f - (this->fishLength * 0.00899f * 1.4f);
+                            sRodReelingSpeed = 1.0f - (reelLength * 0.00899f * 1.4f);
                         }
                     }
                 } else {
                     if (((this->timerArray[1] & 0xF) == 0) && CHECK_BTN_ALL(input->cur.button, BTN_A) &&
-                        (!(this->fishLength >= 60.0f) || (sFishFightTime >= 2000))) {
+                        (!(this->fishLength >= 60.0f) || (staminaTime >= 2000))) {
                         this->unk_152 = (s16)Rand_ZeroFloat(30.0f) + 15;
                         this->unk_154 = this->actor.yawTowardsPlayer - this->actor.shape.rot.y;
                     }
@@ -3748,9 +3840,9 @@ void Fishing_UpdateFish(Actor* thisx, PlayState* play2) {
                     this->unk_194 = 4500.0f;
 
                     if (this->isLoach == 0) {
-                        sRodReelingSpeed = 1.3f - (this->fishLength * 0.00899f);
+                        sRodReelingSpeed = 1.3f - (reelLength * 0.00899f);
                     } else {
-                        sRodReelingSpeed = 1.3f - (this->fishLength * 0.00899f * 1.4f);
+                        sRodReelingSpeed = 1.3f - (reelLength * 0.00899f * 1.4f);
                     }
 
                     Math_ApproachF(&this->actor.speedXZ, 2.0f, 1.0f, 0.5f);
@@ -3758,9 +3850,9 @@ void Fishing_UpdateFish(Actor* thisx, PlayState* play2) {
                     if (this->timerArray[1] == 0) {
                         this->unk_152 = 0;
 
-                        if (sFishFightTime < 2000) {
+                        if (staminaTime < 2000) {
                             this->timerArray[1] = (s16)Rand_ZeroFloat(50.0f) + 50;
-                        } else if (sFishFightTime < 3000) {
+                        } else if (staminaTime < 3000) {
                             this->timerArray[1] = (s16)Rand_ZeroFloat(20.0f) + 30;
                         } else {
                             this->timerArray[1] = (s16)Rand_ZeroFloat(10.0f) + 25;
@@ -3855,6 +3947,9 @@ void Fishing_UpdateFish(Actor* thisx, PlayState* play2) {
                 this->timerArray[0] = 100;
                 player->unk_860 = 3;
                 func_800A9F6C(0.0f, 1, 3, 1);
+#ifdef MO_LH5
+                if (!this->pondSite)
+#endif
                 sFishesCaught++;
                 func_80064520(play, &play->csCtx);
                 sFishingPlayerCinematicState = 100;
@@ -3885,6 +3980,14 @@ void Fishing_UpdateFish(Actor* thisx, PlayState* play2) {
                 multiVecSrc.y = 10.0f;
                 multiVecSrc.z = 50.0f;
             }
+#ifdef MO_LH5
+            // Make room for the enlarged adult visitor in the letterboxed shot.
+            if (this->pondSite >= 6 && sLinkAge != LINK_AGE_CHILD) {
+                multiVecSrc.x = sCatchCamX + 82.0f;
+                multiVecSrc.y = 52.0f;
+                multiVecSrc.z = 121.0f;
+            }
+#endif
             Matrix_RotateY((player->actor.shape.rot.y / 32768.0f) * M_PI, MTXMODE_NEW);
             Matrix_MultVec3f(&multiVecSrc, &sCameraEye);
 
@@ -3899,6 +4002,16 @@ void Fishing_UpdateFish(Actor* thisx, PlayState* play2) {
                 sCameraAt.y += 25.0f;
             }
 
+#ifdef MO_LH5
+            if (this->pondSite >= 6 && sLinkAge != LINK_AGE_CHILD) {
+                sCameraAt.y -= 7.0f;
+            }
+            // Keep release cleanup. Never offer a keep/swap or set a weight.
+            if (this->pondSite) {
+                if (this->timerArray[0] == 90)
+                    Audio_QueueSeqCmd(SEQ_PLAYER_BGM_MAIN << 24 | NA_BGM_HEART_GET | 0x900);
+            } else
+#endif
             if (this->timerArray[0] == 90) {
                 Audio_QueueSeqCmd(SEQ_PLAYER_BGM_MAIN << 24 | NA_BGM_HEART_GET | 0x900);
                 sFishingCaughtTextDelay = 40;
@@ -3940,6 +4053,14 @@ void Fishing_UpdateFish(Actor* thisx, PlayState* play2) {
             }
             sRodLineSpooled = 188.0f;
 
+#ifdef MO_LH5
+            if (this->pondSite) {
+                if (this->timerArray[0] <= 50 &&
+                    Loach_InspectCatch(play, &this->actor, this->pondSite, this->timerArray[0] == 50)) {
+                    sRodCastState = 0;
+                }
+            } else
+#endif
             if (this->timerArray[0] <= 50) {
                 switch (this->keepState) {
                     case 0:
@@ -4250,6 +4371,9 @@ void Fishing_UpdateFish(Actor* thisx, PlayState* play2) {
 s32 Fishing_FishOverrideLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot, void* thisx) {
     Fishing* this = (Fishing*)thisx;
 
+#ifdef MO_LH5
+    if (this->pondSite == 6) Loach_PondLimb(6, limbIndex, dList);
+#endif
     if (limbIndex == 0xD) {
         rot->z -= this->fishLimbDRotZDelta - 11000;
     } else if ((limbIndex == 2) || (limbIndex == 3)) {
@@ -4280,6 +4404,9 @@ void Fishing_FishPostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s
 s32 Fishing_LoachOverrideLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot, void* thisx) {
     Fishing* this = (Fishing*)thisx;
 
+#ifdef MO_LH5
+    if (this->pondSite) Loach_PondLimb(this->pondSite, limbIndex, dList);
+#endif
     if (limbIndex == 3) {
         rot->y += this->loachRotYDelta[0];
     } else if (limbIndex == 4) {
@@ -4315,7 +4442,13 @@ void Fishing_DrawFish(Actor* thisx, PlayState* play) {
         Matrix_RotateY((this->fishLimb23RotYDelta * (M_PI / 32768)) - (M_PI / 2), MTXMODE_APPLY);
         Matrix_Translate(0.0f, 0.0f, this->fishLimb23RotYDelta * 10.0f * 0.01f, MTXMODE_APPLY);
 
+#ifdef MO_LH5
+        if (this->pondSite >= 6) Fish_PondTint(play, this->pondSite, 1);
+#endif
         SkelAnime_DrawSkeletonOpa(play, &this->skelAnime, Fishing_FishOverrideLimbDraw, Fishing_FishPostLimbDraw, this);
+#ifdef MO_LH5
+        if (this->pondSite >= 6) Fish_PondTint(play, this->pondSite, 0);
+#endif
     } else {
         Matrix_Translate(0.0f, 0.0f, 3000.0f, MTXMODE_APPLY);
         Matrix_RotateY(this->fishLimb23RotYDelta * (M_PI / 32768), MTXMODE_APPLY);
@@ -4768,6 +4901,38 @@ void Fishing_DrawGroupFishes(PlayState* play) {
 static u16 sPondOwnerTextIds[] = { 0x4096, 0x408D, 0x408E, 0x408F, 0x4094, 0x4095 };
 
 void Fishing_HandleOwnerDialog(Fishing* this, PlayState* play) {
+#ifdef MO_LH5
+    if (this->stateAndTimer == 29) {
+        if (!GET_PLAYER(play) || GET_PLAYER(play)->talkActor != &this->actor || play->transitionTrigger ||
+            play->transitionMode || !(GET_PLAYER(play)->actor.flags & ACTOR_FLAG_TALK)) {
+            this->stateAndTimer = 0;
+            return;
+        }
+        goto awaitOwnerText;
+    }
+    if (this->stateAndTimer == 31) {
+        if (Actor_HasParent(&this->actor, play)) {
+            this->actor.parent = NULL;
+        } else if (Loach_OfferReward(play, &this->actor)) {
+            return;
+        }
+        Loach_EndTalk(&this->actor);
+        this->stateAndTimer = 0;
+        return;
+    }
+    if (this->stateAndTimer == 30) {
+        int result = Loach_UpdateTalk(play, &this->actor);
+        if (result == 0) return;
+        this->stateAndTimer = 0;
+        if (result == 2) {
+            this->stateAndTimer = 31;
+            return;
+        }
+        if (result < 0) return;
+        Message_ContinueTextbox(play, this->actor.textId);
+        goto nativeEntry;
+    }
+#endif
     switch (this->stateAndTimer) {
         case 0:
             if (sFishingPlayingState == 0) {
@@ -4793,6 +4958,17 @@ void Fishing_HandleOwnerDialog(Fishing* this, PlayState* play) {
             }
 
             if (Actor_ProcessTalkRequest(&this->actor, play)) {
+#ifdef MO_LH5
+            awaitOwnerText:
+                if (!sFishingPlayingState) {
+                    int hunt = Loach_StartTalk(play, &this->actor);
+                    if (hunt) {
+                        this->stateAndTimer = hunt == 2 ? 29 : 30;
+                        break;
+                    }
+                }
+            nativeEntry:
+#endif
                 if (sFishingPlayingState == 0 && FishingPoleShop_IsBlocked()) {
                     this->stateAndTimer = 3;
                 } else if (sFishingPlayingState == 0) {
@@ -5221,6 +5397,41 @@ void Fishing_QuitAtDoor(Fishing* this, PlayState* play) {
 }
 // #endregion
 
+#ifdef MO_LH5
+// The live NPC list owns lifetime, including the hoisted fish. Never retain actor pointers across visits.
+static void Fishing_UpdatePondVisitors(PlayState* play) {
+    if (!Loach_PondLocked(play) || play->transitionMode || play->transitionTrigger) return;
+    int wanted = Loach_PondPopulation(play);
+    int present = 0;
+    for (Actor* a = play->actorCtx.actorLists[ACTORCAT_NPC].head; a; a = a->next) {
+        if (a->id != ACTOR_FISHING || !a->update) continue;
+        Fishing* fish = (Fishing*)a;
+        if (!fish->pondSite) continue;
+        int bit = 1 << (fish->pondSite - 1);
+        // Never invalidate the shared line target while the native camera or rod owns it.
+        if (!(wanted & bit) && fish->fishState != 5 && fish->fishState != 6) Actor_Kill(a);
+        present |= bit;
+    }
+    // Two separate submerged homes inside the native cast radius. The two stock loach
+    // templates keep every native fish and group lookup in range. Identity lives on the actor.
+    static const Vec3s homes[] = { { -180, -35, 465 }, { 205, -35, 450 } };
+    for (int id = 1; id <= 9; ++id) {
+        int bit = 1 << (id - 1);
+        if (!(wanted & bit)) continue;
+        if (!(present & bit) && play->actorCtx.total < ACTOR_NUMBER_MAX) {
+            if (id >= 6) {
+                Actor_Spawn(&play->actorCtx, play, ACTOR_FISHING, 80, -58, 460, 0, 0x4000, 0, 200 + id);
+                continue;
+            }
+            int slot = Loach_PondSlot(id);
+            const Vec3s* home = &homes[slot];
+            Fishing* fish = (Fishing*)Actor_Spawn(&play->actorCtx, play, ACTOR_FISHING, home->x, home->y,
+                                                 home->z, 0, slot ? -0x4000 : 0x4000, 0, EN_FISH_PARAM + 15 + slot);
+            if (fish) fish->pondSite = id;
+        }
+    }
+}
+#endif
 void Fishing_UpdateOwner(Actor* thisx, PlayState* play2) {
     PlayState* play = play2;
     Fishing* this = (Fishing*)thisx;
@@ -5326,6 +5537,9 @@ void Fishing_UpdateOwner(Actor* thisx, PlayState* play2) {
     }
 
     Fishing_HandleOwnerDialog(this, play);
+#ifdef MO_LH5
+    Fishing_UpdatePondVisitors(play);
+#endif
 
     sFishingLineScale = 0.0015f;
     sFishingTimePlayed++;
@@ -5891,9 +6105,25 @@ void Fishing_DrawOwner(Actor* thisx, PlayState* play) {
     Fishing_DrawGroupFishes(play);
     Fishing_DrawStreamSplash(play);
 
+#ifdef MO_LH5
+    // Only the pond owner controls the background. A flowing clock can cross either boundary mid-visit.
+    if (sPondAmbience != Fishing_UseLakeAmbience()) {
+        sPondAmbience = Fishing_UseLakeAmbience();
+        if (!sFishingMusicDelay && sRodCastState != 5 && sFishingPlayerCinematicState < 20) {
+            sFishingMusicDelay = 1;
+        }
+    }
+#endif
     if (sFishingMusicDelay != 0) {
         sFishingMusicDelay--;
 
+#ifdef MO_LH5
+        if (sFishingMusicDelay == 0 && sPondAmbience) {
+            // Lake Hylia's native water bed and evening bird calls. Keep reward cues on their normal paths.
+            Audio_PlayNatureAmbienceSequence(NATURE_ID_GENERAL_NIGHT);
+            Audio_SetNatureAmbienceChannelIO(NATURE_CHANNEL_CRITTER_0, CHANNEL_IO_PORT_1, 1);
+        } else
+#endif
         if (sFishingMusicDelay == 0) {
             if (sLinkAge != LINK_AGE_CHILD) {
                 Audio_QueueSeqCmd(SEQ_PLAYER_BGM_MAIN << 24 | NA_BGM_KAKARIKO_ADULT);

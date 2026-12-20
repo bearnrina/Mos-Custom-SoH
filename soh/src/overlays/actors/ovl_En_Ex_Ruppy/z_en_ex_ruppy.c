@@ -43,10 +43,6 @@ const ActorInit En_Ex_Ruppy_InitVars = {
 
 void EnExRuppy_Init(Actor* thisx, PlayState* play) {
     EnExRuppy* this = (EnExRuppy*)thisx;
-    EnDivingGame* divingGame;
-    f32 temp1;
-    f32 temp2;
-    s16 temp3;
 
     this->type = this->actor.params;
     // "Index"
@@ -60,46 +56,9 @@ void EnExRuppy_Init(Actor* thisx, PlayState* play) {
             this->actor.room = -1;
             this->actor.gravity = 0.0f;
 
-            // If you haven't won the diving game before, you will always get 5 rupees
-            if (!Flags_GetEventChkInf(EVENTCHKINF_OBTAINED_SILVER_SCALE)) {
-                this->rupeeValue = 5;
-                this->colorIdx = 1;
-            } else {
-                temp1 = 200.99f;
-                if (this->actor.parent != NULL) {
-                    divingGame = (EnDivingGame*)this->actor.parent;
-                    if (divingGame->actor.update != NULL) {
-                        temp2 = divingGame->extraWinCount * 10.0f;
-                        temp1 += temp2;
-                    }
-                }
-
-                temp3 = Rand_ZeroFloat(temp1);
-                if ((temp3 >= 0) && (temp3 < 40)) {
-                    this->rupeeValue = 1;
-                    this->colorIdx = 0;
-                } else if ((temp3 >= 40) && (temp3 < 170)) {
-                    this->rupeeValue = 5;
-                    this->colorIdx = 1;
-                } else if ((temp3 >= 170) && (temp3 < 190)) {
-                    this->rupeeValue = 20;
-                    this->colorIdx = 2;
-                } else if ((temp3 >= 190) && (temp3 < 200)) {
-                    this->rupeeValue = 50;
-                    this->colorIdx = 4;
-                } else {
-                    this->unk_160 = 0.02f;
-                    Actor_SetScale(&this->actor, this->unk_160);
-                    this->rupeeValue = 500;
-                    this->colorIdx = 3;
-                    if (this->actor.parent != NULL) {
-                        divingGame = (EnDivingGame*)this->actor.parent;
-                        if (divingGame->actor.update != NULL) {
-                            divingGame->extraWinCount = 0;
-                        }
-                    }
-                }
-            }
+            // Diving game: both rounds pay one green rupee per pickup.
+            this->rupeeValue = 1;
+            this->colorIdx = 0;
 
             this->actor.shape.shadowScale = 7.0f;
             this->actor.shape.yOffset = 700.0f;

@@ -1,3 +1,4 @@
+#include "soh/Enhancements/ExtraModes/LoachQuest.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 #include "soh/Notification/Notification.h"
@@ -17,6 +18,7 @@ void HandleBAInventoryItems() {
 void HandleRBAInventoryItems(uint8_t itemToPutInBottle) {
     auto itemOnCRight = gSaveContext.equips.buttonItems[3];
 
+    Loach_BottleWrite(itemOnCRight);
     gSaveContext.inventory.items[itemOnCRight] = itemToPutInBottle;
 }
 

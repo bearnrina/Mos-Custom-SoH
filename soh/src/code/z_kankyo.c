@@ -915,6 +915,7 @@ static void Environment_AdvanceEquipmentRestock(u16 elapsed) {
     }
 }
 
+#include "soh/Enhancements/ExtraModes/FishHooks.h"
 static void Environment_AdvanceTime(PlayState* play) {
     const u16 before = gSaveContext.dayTime;
     // Count only ordinary scene advancement. Scripted speed changes and phase writes cannot age stock.
@@ -960,9 +961,39 @@ static void Environment_AdvanceTime(PlayState* play) {
             gSaveContext.dayTime += gTimeSpeed * 2; // time moves twice as fast at night
         }
     }
+    // Measure this call only. Scene writes, debug jumps and songs are not elapsed time.
+    if (IS_LOCAL_WORLD_SHUFFLE && gSaveContext.gameMode == GAMEMODE_NORMAL && gTimeSpeed > 0 &&
+        gTimeSpeed < 0x190 && gTimeSpeed == play->envCtx.timeIncrement &&
+        gSaveContext.sunsSongState == SUNSSONG_INACTIVE && GET_PLAYER(play) && !Play_InCsMode(play) &&
+        play->csCtx.state == 0 && !CVarGetInteger(CVAR_CHEAT("FreezeTime"), 0) &&
+        !CVarGetInteger(CVAR_CHEAT("TimeSync"), 0)) {
+        Fish_NaturalStep((u16)(gSaveContext.dayTime - before));
+    }
     if (agesStock) {
         Environment_AdvanceEquipmentRestock((u16)(gSaveContext.dayTime - before));
     }
+}
+
+// Only the ordinary outdoor time palette. Keep weather interpolation and additive light effects intact.
+static f32 Environment_WitchingStrength(PlayState* play, EnvironmentContext* envCtx, f32 minimum) {
+    const s32 t = gSaveContext.dayTime;
+    if ((t >= CLOCK_TIME(2, 0) && t <= CLOCK_TIME(22, 0)) || envCtx->indoors || envCtx->unk_BF != 0xFF ||
+        // Some outdoor rooms (the woods and fountain) draw a fog background instead of a sky dome.
+        (play->skyboxId != SKYBOX_NORMAL_SKY && play->skyboxId != SKYBOX_UNSET_1D &&
+         play->sceneNum != SCENE_FISHING_POND) ||
+        gSaveContext.gameMode != GAMEMODE_NORMAL || IS_CUTSCENE_LAYER || play->csCtx.state != 0 ||
+        !CVarGetInteger(CVAR_ENHANCEMENT("WitchingHourDarkness"), 0)) {
+        return 1.0f;
+    }
+    const s32 distance = t > CLOCK_TIME(12, 0) ? 0x10000 - t : t;
+    if (distance <= CLOCK_TIME(1, 0)) return minimum;
+    const f32 x = (f32)(distance - CLOCK_TIME(1, 0)) / (CLOCK_TIME(2, 0) - CLOCK_TIME(1, 0));
+    return minimum + (1.0f - minimum) * x * x * (3.0f - 2.0f * x);
+}
+
+u8 Environment_WitchingSky(PlayState* play) {
+    if (!play || play->skyboxId != SKYBOX_NORMAL_SKY || play->envCtx.skyboxDisabled) return 255;
+    return (u8)(255.0f * Environment_WitchingStrength(play, &play->envCtx, 0.65f) + 0.5f);
 }
 
 void Environment_Update(PlayState* play, EnvironmentContext* envCtx, LightContext* lightCtx, PauseContext* pauseCtx,
@@ -1224,31 +1255,35 @@ void Environment_Update(PlayState* play, EnvironmentContext* envCtx, LightContex
         envCtx->blendIndoorLights = true;
 
         // Apply lighting adjustments
+        const f32 strength = Environment_WitchingStrength(play, envCtx, 0.486f);
         for (i = 0; i < 3; i++) {
-            if ((s16)(envCtx->lightSettings.ambientColor[i] + envCtx->adjAmbientColor[i]) > 255) {
+            const s16 ambientColor = (s16)(envCtx->lightSettings.ambientColor[i] * strength + 0.5f);
+            const s16 light1Color = (s16)(envCtx->lightSettings.light1Color[i] * strength + 0.5f);
+            const s16 light2Color = (s16)(envCtx->lightSettings.light2Color[i] * strength + 0.5f);
+            if ((s16)(ambientColor + envCtx->adjAmbientColor[i]) > 255) {
                 lightCtx->ambientColor[i] = 255;
-            } else if ((s16)(envCtx->lightSettings.ambientColor[i] + envCtx->adjAmbientColor[i]) < 0) {
+            } else if ((s16)(ambientColor + envCtx->adjAmbientColor[i]) < 0) {
                 lightCtx->ambientColor[i] = 0;
             } else {
-                lightCtx->ambientColor[i] = (s16)(envCtx->lightSettings.ambientColor[i] + envCtx->adjAmbientColor[i]);
+                lightCtx->ambientColor[i] = (s16)(ambientColor + envCtx->adjAmbientColor[i]);
             }
 
-            if ((s16)(envCtx->lightSettings.light1Color[i] + envCtx->adjLight1Color[i]) > 255) {
+            if ((s16)(light1Color + envCtx->adjLight1Color[i]) > 255) {
                 envCtx->dirLight1.params.dir.color[i] = 255;
-            } else if ((s16)(envCtx->lightSettings.light1Color[i] + envCtx->adjLight1Color[i]) < 0) {
+            } else if ((s16)(light1Color + envCtx->adjLight1Color[i]) < 0) {
                 envCtx->dirLight1.params.dir.color[i] = 0;
             } else {
                 envCtx->dirLight1.params.dir.color[i] =
-                    (s16)(envCtx->lightSettings.light1Color[i] + envCtx->adjLight1Color[i]);
+                    (s16)(light1Color + envCtx->adjLight1Color[i]);
             }
 
-            if ((s16)(envCtx->lightSettings.light2Color[i] + envCtx->adjLight1Color[i]) > 255) {
+            if ((s16)(light2Color + envCtx->adjLight1Color[i]) > 255) {
                 envCtx->dirLight2.params.dir.color[i] = 255;
-            } else if ((s16)(envCtx->lightSettings.light2Color[i] + envCtx->adjLight1Color[i]) < 0) {
+            } else if ((s16)(light2Color + envCtx->adjLight1Color[i]) < 0) {
                 envCtx->dirLight2.params.dir.color[i] = 0;
             } else {
                 envCtx->dirLight2.params.dir.color[i] =
-                    (s16)(envCtx->lightSettings.light2Color[i] + envCtx->adjLight1Color[i]);
+                    (s16)(light2Color + envCtx->adjLight1Color[i]);
             }
 
             if ((s16)(envCtx->lightSettings.fogColor[i] + envCtx->adjFogColor[i]) > 255) {

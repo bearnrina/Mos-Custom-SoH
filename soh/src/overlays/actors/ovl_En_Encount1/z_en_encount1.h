@@ -51,6 +51,9 @@ void FieldPopulation78_RecordAmbush(const Vec3f* position, u16* visited);
 bool Field83_CanPairAt(PlayState* play, s16 actor, s16 params, const Vec3f* position, const Vec3f* leaderPosition);
 bool Field83_IsTwilight(void);
 s16 Field83_SelectTwilight(PlayState* play, Vec3f* position, s16* params, u32 ordinal);
+// Preserve authored size before either immediate or deferred actor initialization.
+Actor* Actor_SpawnFieldEnemy(PlayState* play, s16 id, Vec3f position, s16 yaw, s16 rotZ, s16 params);
+void FieldEnemy_KeepNativeSize(Actor* actor);
 void EnEncount1_ReleaseLocalActors(Actor* actor, PlayState* play);
 #ifdef __cplusplus
 }

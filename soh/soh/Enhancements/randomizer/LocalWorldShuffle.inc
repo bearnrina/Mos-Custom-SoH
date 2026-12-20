@@ -361,6 +361,7 @@ bool LocalWorldNpcMinigame(RandomizerCheck check) {
         case RC_MARKET_BOMBCHU_BOWLING_SECOND_PRIZE:
         case RC_LW_OCARINA_MEMORY_GAME:
         case RC_LW_TARGET_IN_WOODS:
+        case RC_ZD_DIVING_MINIGAME:
         case RC_LH_CHILD_FISHING:
         case RC_LH_ADULT_FISHING:
         case RC_GF_HBA_1000_POINTS:
@@ -418,7 +419,7 @@ RandomizerGet LocalWorldNativeItem(const Rando::Location& location, bool npcPriz
         case RC_GF_HBA_1500_POINTS: return RG_BIGGEST_QUIVER;
         case RC_MARKET_BOMBCHU_BOWLING_FIRST_PRIZE: return RG_BIG_BOMB_BAG;
         case RC_LH_ADULT_FISHING: return RG_GOLDEN_SCALE;
-        case RC_ZD_DIVING_MINIGAME: return RG_SILVER_SCALE; // Fixed progression, not a shuffled NPC prize.
+        case RC_ZD_DIVING_MINIGAME: return RG_SILVER_SCALE; // Fixed through rules 6.
         // This source grants the adult-use upgrade, not another child bracelet.
         case RC_SPIRIT_TEMPLE_SILVER_GAUNTLETS_CHEST: return RG_SILVER_GAUNTLETS;
         case RC_GANONS_CASTLE_SHADOW_TRIAL_GOLDEN_GAUNTLETS_CHEST:
@@ -514,6 +515,16 @@ bool LocalWorldWalletCheck(RandomizerCheck check, u16 rules) {
 }
 
 bool LocalWorldPlacementAllowed(RandomizerCheck check, RandomizerGet item, bool childAccessible, bool adultAccessible, u16 rules) {
+    // Only exchange a scale with the permanent heart piece in its own area.
+    // Neither alternate requires diving. Keep the native prize as a safe fallback.
+    if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V7) {
+        if (item == RG_SILVER_SCALE)
+            return childAccessible && (check == RC_ZD_DIVING_MINIGAME || check == RC_ZD_CHEST);
+        if (item == RG_GOLDEN_SCALE)
+            return adultAccessible && (check == RC_LH_ADULT_FISHING || check == RC_LH_FREESTANDING_POH);
+        if (check == RC_ZD_DIVING_MINIGAME || check == RC_LH_ADULT_FISHING)
+            return item == RG_PIECE_OF_HEART;
+    }
     if (item == RG_CHILD_WALLET) return childAccessible && LocalWorldWalletCheck(check, rules);
     const auto& location = *Rando::StaticData::GetLocation(check);
     if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V6) {
@@ -612,6 +623,8 @@ bool IsLocalWorldLocation(const Rando::Location& location, bool forestSwordQuest
          location.GetRandomizerCheck() == RC_KF_KOKIRI_SWORD_CHEST)) {
         return false; // Keep grottos, chest-game prizes and the fixed Forest Sword wallet out of the pool.
     }
+    if (location.GetRandomizerCheck() == RC_ZD_DIVING_MINIGAME)
+        return rules >= NEW_GAME_LOCAL_WORLD_RULES_V7 && npcPrizesEnabled;
     if (LocalWorldNpcMinigame(location.GetRandomizerCheck())) {
         return npcPrizesEnabled && LocalWorldCategory(LocalWorldNativeItem(location)) != LocalWorldItemCategory::Quest;
     }
@@ -1399,13 +1412,23 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result, NewGa
             simulation->GetItemLocation(checks[slot])->SetPlacedItem(rewards[slot]);
             protectedItemCount += LocalWorldProtectedChildQuest(rewards[slot]) ? 1 : 0;
         }
+        const bool shuffleScales = localWorldGenerationRules >= NEW_GAME_LOCAL_WORLD_RULES_V7;
+        const auto scalesReachable = [&](const auto& child, const auto& full) {
+            if (!shuffleScales) return true;
+            if (!child.count(RC_ZD_DIVING_MINIGAME) || !full.count(RC_LH_ADULT_FISHING)) return false;
+            for (size_t i = 0; i < checks.size(); ++i) {
+                if (rewards[i] == RG_SILVER_SCALE && !child.count(checks[i])) return false;
+                if (rewards[i] == RG_GOLDEN_SCALE && !full.count(checks[i])) return false;
+            }
+            return true;
+        };
         const auto qualifyGlobal = [&](u8& rating) {
             if (!globalWorld && !mixed) return true;
             LocalWorldSetReviewProfile(*simulation, rating);
             const auto check = [&]() {
                 const auto child = searchWorld(true, false);
                 const auto full = searchWorld(false, false);
-                if (!globalRequirementsReached(child, full)) return false;
+                if (!globalRequirementsReached(child, full) || !scalesReachable(child, full)) return false;
                 for (size_t i = 0; i < checks.size(); ++i) {
                     if (LocalWorldProtectedChildQuest(rewards[i]) && !child.count(checks[i])) return false;
                     if (LocalWorldDungeonKey(rewards[i]) && !full.count(checks[i])) return false;
@@ -1445,12 +1468,12 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result, NewGa
         const bool restrictedKeys = localWorldGenerationRules >= NEW_GAME_LOCAL_WORLD_RULES_V6;
         const size_t requiredKeyCount = restrictedKeys ?
             std::count_if(originalRewards.begin(), originalRewards.end(), LocalWorldDungeonKey) : 0;
-        const size_t requiredScore = required.size() + protectedItemCount + requiredKeyCount;
+        const size_t requiredScore = required.size() + protectedItemCount + requiredKeyCount + shuffleScales;
         std::set<RandomizerCheck> lastChildReach, lastWorldReach;
         auto validate = [&]() {
             lastChildReach = searchWorld(true, false);
             lastWorldReach = searchWorld(false, false);
-            size_t reached = 0;
+            size_t reached = shuffleScales && scalesReachable(lastChildReach, lastWorldReach);
             for (auto check : required) reached += lastWorldReach.count(check);
             for (size_t i = 0; i < checks.size(); ++i) {
                 if (LocalWorldProtectedChildQuest(rewards[i])) reached += lastChildReach.count(checks[i]);
@@ -1483,7 +1506,8 @@ bool Context::GenerateLocalWorldShuffle(LocalWorldShuffleSaveData& result, NewGa
                 }
             };
             auto prioritizeMove = [&](RandomizerGet item) {
-                return LocalWorldVarietyQuest(item) || (restrictedKeys && LocalWorldDungeonKey(item));
+                return (shuffleScales && (item == RG_SILVER_SCALE || item == RG_GOLDEN_SCALE)) ||
+                       LocalWorldVarietyQuest(item) || (restrictedKeys && LocalWorldDungeonKey(item));
             };
             auto scoreVariety = [&]() {
                 Variety score{};
@@ -2005,7 +2029,8 @@ extern "C" s32 LocalWorldShuffle_ValidateData(const LocalWorldShuffleSaveData* d
                                               const NewGameConfigSaveData* configuration) {
     if (rules != NEW_GAME_LOCAL_WORLD_RULES_V1 && rules != NEW_GAME_LOCAL_WORLD_RULES_V2 &&
         rules != NEW_GAME_LOCAL_WORLD_RULES_V3 && rules != NEW_GAME_LOCAL_WORLD_RULES_V4 &&
-        rules != NEW_GAME_LOCAL_WORLD_RULES_V5 && rules != NEW_GAME_LOCAL_WORLD_RULES_V6) return false;
+        rules != NEW_GAME_LOCAL_WORLD_RULES_V5 && rules != NEW_GAME_LOCAL_WORLD_RULES_V6 &&
+        rules != NEW_GAME_LOCAL_WORLD_RULES_V7) return false;
     if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V3 && (data == nullptr || !data->forestSwordQuest || !data->npcPrizesEnabled))
         return false;
     if (data == nullptr || data->seedRating > LOCAL_WORLD_RATING_UNVERIFIED || data->npcPrizesEnabled > 1 || data->state != LOCAL_WORLD_SHUFFLE_READY || data->masterQuest > 1 || data->forestSwordQuest > 1 ||
@@ -2045,6 +2070,9 @@ extern "C" s32 LocalWorldShuffle_ValidateData(const LocalWorldShuffleSaveData* d
                 (bossKey != RG_NONE && items[bossKey] != 1)) return false;
         }
     }
+    if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V7 &&
+        (items[RG_SILVER_SCALE] != 1 || items[RG_GOLDEN_SCALE] != 1 || items[RG_PROGRESSIVE_SCALE] != 0 ||
+         !expected.count(RC_ZD_DIVING_MINIGAME) || !expected.count(RC_LH_ADULT_FISHING))) return false;
     if (expected.size() != data->placementCount) return false;
     for (u16 i = 0; i < data->placementCount; ++i) {
         const auto& placement = data->placements[i];
@@ -2113,7 +2141,8 @@ extern "C" s32 LocalWorldShuffle_Create(void) {
     const u16 rules = authoredItems ? NEW_GAME_LOCAL_WORLD_RULES_V1 : NewGameConfig_LocalWorldRules(&config);
     if (rules != NEW_GAME_LOCAL_WORLD_RULES_V1 && rules != NEW_GAME_LOCAL_WORLD_RULES_V2 &&
         rules != NEW_GAME_LOCAL_WORLD_RULES_V3 && rules != NEW_GAME_LOCAL_WORLD_RULES_V4 &&
-        rules != NEW_GAME_LOCAL_WORLD_RULES_V5 && rules != NEW_GAME_LOCAL_WORLD_RULES_V6) return false;
+        rules != NEW_GAME_LOCAL_WORLD_RULES_V5 && rules != NEW_GAME_LOCAL_WORLD_RULES_V6 &&
+        rules != NEW_GAME_LOCAL_WORLD_RULES_V7) return false;
     if (rules >= NEW_GAME_LOCAL_WORLD_RULES_V3) data.forestSwordQuest = 1;
     localWorldGenerationEpoch = localWorldReviewEpoch;
     try {
@@ -2216,7 +2245,7 @@ bool LocalWorldConfigsEqual(const NewGameConfigSaveData& a, const NewGameConfigS
            memcmp(a.worldAssignments, b.worldAssignments, sizeof(a.worldAssignments)) == 0 &&
            a.worldMasterQuest == b.worldMasterQuest && a.dungeonMqMask == b.dungeonMqMask &&
            a.gregforceEnabled == b.gregforceEnabled && a.dungeonLayout == b.dungeonLayout &&
-           a.gregforceSeed == b.gregforceSeed;
+           a.gregforceSeed == b.gregforceSeed && a.loachEnabled == b.loachEnabled;
 }
 
 void InitializeGregforceCandidate(SaveContext& candidate) {
@@ -2260,8 +2289,12 @@ extern "C" s32 LocalWorldShuffle_StageLockedCandidate(const SaveContext* initial
     // Copy first: the caller may have passed gSaveContext, which Prepare restores.
     auto candidate = std::make_unique<SaveContext>(*initialized);
     auto frozen = *config;
+    if (frozen.loachEnabled && NewGameConfig_IsLayoutOrBankOnly(&frozen))
+        candidate->ship.localWorldShuffle.seed = std::random_device{}();
     if (NewGameConfig_HasMixedLayout(&frozen)) {
-        const u32 seed = frozen.itemShuffle || NewGameConfig_IsLayoutOrBankOnly(&frozen) ? std::random_device{}() :
+        const u32 seed = frozen.loachEnabled && NewGameConfig_IsLayoutOrBankOnly(&frozen) ?
+                         candidate->ship.localWorldShuffle.seed :
+                         frozen.itemShuffle || NewGameConfig_IsLayoutOrBankOnly(&frozen) ? std::random_device{}() :
                          NewGameConfig_GregforceOwnsSeed(&frozen) ? frozen.gregforceSeed :
                          NewGameConfig_IsWorldOnly(&frozen) ? frozen.worldSeed :
                          NewGameConfig_IsSkulltulaOnly(&frozen) ? frozen.skulltulaSeed : frozen.enemySeed;
@@ -2367,6 +2400,8 @@ extern "C" const char* LocalWorldShuffle_ReviewDescription(u8 rating) {
 extern "C" u32 LocalWorldShuffle_ReviewedSeedNumber(void) {
     if (!localWorldReviewedSave) return 0;
     const auto& ship = localWorldReviewedSave->ship;
+    if (ship.newGameConfig.loachEnabled && NewGameConfig_IsLayoutOrBankOnly(&ship.newGameConfig))
+        return ship.localWorldShuffle.seed;
     if (NewGameConfig_GregforceOwnsSeed(&ship.newGameConfig)) return ship.newGameConfig.gregforceSeed;
     if (NewGameConfig_IsWorldOnly(&ship.newGameConfig)) return ship.newGameConfig.worldSeed;
     if (NewGameConfig_IsSkulltulaOnly(&ship.newGameConfig)) return ship.newGameConfig.skulltulaSeed;
@@ -2521,7 +2556,8 @@ extern "C" s32 LocalWorldShuffle_OfferNpcPrize(Actor* actor, PlayState* play, u1
     GetItemEntry entry;
     if (placement != nullptr && !placement->collected) {
         const auto item = static_cast<RandomizerGet>(placement->item);
-        if (LocalWorldCategory(item) == LocalWorldItemCategory::Quest) return false;
+        if (LocalWorldCategory(item) == LocalWorldItemCategory::Quest &&
+            !(check == RC_ZD_DIVING_MINIGAME && item == RG_SILVER_SCALE)) return false;
         const u16 replacement = ProgressionInsurance_ReplacementForCheck(&gSaveContext, check);
         const auto effective = replacement == RG_NONE ? item : static_cast<RandomizerGet>(replacement);
         entry = LocalWorldShuffle_ResolveUpgrade(Rando::StaticData::RetrieveItem(effective).GetGIEntry_Copy());

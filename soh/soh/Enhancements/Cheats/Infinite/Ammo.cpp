@@ -17,7 +17,7 @@ extern SaveContext gSaveContext;
 #define CVAR_INFINITE_AMMO_VALUE CVarGetInteger(CVAR_INFINITE_AMMO_NAME, CVAR_INFINITE_AMMO_DEFAULT)
 
 void OnGameFrameUpdateInfiniteAmmo() {
-    if (!GameInteractor::IsSaveLoaded(true)) {
+    if (!GameInteractor::IsToolSessionLoaded(true)) {
         return;
     }
 

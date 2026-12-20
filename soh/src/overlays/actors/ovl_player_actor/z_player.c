@@ -1,5 +1,11 @@
+#include "soh/Enhancements/ExtraModes/FishHooks.h"
+#include "soh/Enhancements/ExtraModes/LoachQuest.h"
 #include "soh/Enhancements/MoDebugMode.h"
 #include "soh/Enhancements/ExtraModes/Gregforce.h"
+#include "soh/Enhancements/ExtraModes/LoachDiagnostic.h"
+#ifdef MO_LH5
+#include "soh/Enhancements/ExtraModes/LoachDialogue.h"
+#endif
 /*
  * File: z_player.c
  * Overlay: ovl_player_actor
@@ -3721,14 +3727,18 @@ static void Player_ApplyDeathPenaltiesOnGameOver(PlayState* play) {
 
     AMMO(ITEM_STICK) = 0;
     AMMO(ITEM_NUT) = 0;
-    AMMO(ITEM_BEAN) = 0;
+    // Beans are finite. Losing one does not restore a purchase or a shuffled reward.
     sDekuStickImpactCount = 0;
     sDekuStickImpactCountedThisSwing = false;
 
-    // Every owned bottle becomes empty, including half milk and Ruto's Letter.
-    // Unobtained bottle slots remain unobtained.
+    // Collecting a Big Poe consumes its field spawn even before the sale.
+    if (Loach_BonusItem() != ITEM_BIG_POE) {
+        Loach_SetBonus(ITEM_BOTTLE);
+    }
     for (slot = bottleSlot; slot < bottleSlot + 4; slot++) {
-        if (gSaveContext.inventory.items[slot] != ITEM_NONE) {
+        u8 item = gSaveContext.inventory.items[slot];
+        if (item != ITEM_NONE && item != ITEM_LETTER_RUTO && item != ITEM_BIG_POE && !Fish_Protected(slot)) {
+            Loach_BottleWrite(slot);
             gSaveContext.inventory.items[slot] = ITEM_BOTTLE;
         }
     }
@@ -6260,7 +6270,12 @@ s32 Player_ActionHandler_13(Player* this, PlayState* play) {
                 sp2C = this->itemAction - PLAYER_IA_ZELDAS_LETTER;
                 if ((sp2C >= 0) ||
                     (sp28 = Player_ActionToBottle(this, this->itemAction) - 1,
-                     ((sp28 >= 0) && (sp28 < 6) &&
+                     // Reuse the Buyer's exchange animation and existing safe Blue Fire table index.
+                    // The actual fairy action and logical slot are checked again by the Buyer.
+                    ((sp28 >= 0) && ((sp28 < 6) ||
+                      (IS_LOCAL_WORLD_SHUFFLE && this->itemAction == PLAYER_IA_BOTTLE_FAIRY &&
+                       this->talkActor && this->talkActor->id == ACTOR_EN_HY &&
+                       (this->talkActor->params & 0x7F) == 5 && this->exchangeItemId == EXCH_ITEM_BLUE_FIRE)) &&
                       ((this->itemAction > PLAYER_IA_BOTTLE_POE) ||
                        ((this->talkActor != NULL) &&
                         (((this->itemAction == PLAYER_IA_BOTTLE_POE) && (this->exchangeItemId == EXCH_ITEM_POE)) ||
@@ -6284,7 +6299,7 @@ s32 Player_ActionHandler_13(Player* this, PlayState* play) {
                         if (sp2C >= 0) {
                             sp2C = sp2C + 1;
                         } else {
-                            sp2C = sp28 + 0x18;
+                            sp2C = this->itemAction == PLAYER_IA_BOTTLE_FAIRY ? EXCH_ITEM_BLUE_FIRE : sp28 + 0x18;
                         }
 
                         talkActor = this->talkActor;
@@ -7575,6 +7590,15 @@ s32 Player_ActionHandler_2(Player* this, PlayState* play) {
                 iREG(67) = false;
                 return 0;
             }
+#ifdef MO_LH5
+            if (giEntry.textId == LOACH_REWARD_TEXT &&
+                (giEntry.getItemId != GI_BOTTLE || giEntry.itemId != ITEM_BOTTLE ||
+                 !Loach_Claim(play, interactedActor))) {
+                this->getItemId = GI_NONE;
+                this->getItemEntry = (GetItemEntry)GET_ITEM_NONE;
+                return 0;
+            }
+#endif
             if (giEntry.collectable) {
                 if (!iREG(67) && interactedActor->id == ACTOR_EN_OSSAN) {
                     const s32 sale = EnOssan_TryCommitEquipmentSale(interactedActor, play, &giEntry);
@@ -7606,7 +7630,7 @@ s32 Player_ActionHandler_2(Player* this, PlayState* play) {
                 // getting bombchus need to show the cutscene) and whenever the player doesn't have the item yet. In
                 // rando, we're overruling this because we need to keep showing the cutscene because those items can be
                 // randomized and thus it's important to keep showing the cutscene.
-                uint8_t showItemCutscene = Gregforce_IsFragmentEntry(giEntry) || giEntry.equipmentSaleCommitted ||
+                uint8_t showItemCutscene = giEntry.textId == LOACH_REWARD_TEXT || Gregforce_IsFragmentEntry(giEntry) || giEntry.equipmentSaleCommitted ||
                                            (interactedActor->id == ACTOR_EN_OSSAN &&
                                             EnOssan_IsCustomFanfareSaleEntry(giEntry)) ||
                                            play->sceneNum == SCENE_BOMBCHU_BOWLING_ALLEY || IS_RANDO ||
@@ -12593,7 +12617,7 @@ void Player_Update(Actor* thisx, PlayState* play) {
         }
     }
 
-    if (CVarGetFloat(CVAR_CHEAT("SpeedModifier.Value"), 1.0f) != 1.0f &&
+    if (CVarGetFloat(CVAR_CHEAT("SpeedModifier.Value"), MO_SPEED_MODIFIER_DEFAULT) != 1.0f &&
         CVarGetInteger(CVAR_CHEAT("SpeedModifier.SpeedToggle"), 0)) {
         const s32 mod1Mask = CVarGetInteger(CVAR_CHEAT("SpeedModifier.Btn"), BTN_CUSTOM_MODIFIER1);
 
@@ -14446,6 +14470,14 @@ s32 func_8084DFF4(PlayState* play, Player* this) {
             Audio_PlayFanfare(NA_BGM_ITEM_GET | 0x900);
             return 0;
         }
+#ifdef MO_LH5
+        if (giEntry.textId == LOACH_REWARD_TEXT && giEntry.getItemId == GI_BOTTLE) {
+            // The accepted transaction already owns the bottle. Never call Item_Give on the original four.
+            Message_StartTextbox(play, LOACH_REWARD_TEXT, &this->actor);
+            Audio_PlayFanfare(NA_BGM_ITEM_GET | 0x900);
+            return 0;
+        }
+#endif
         const s32 customSale = EnOssan_TryCommitCustomFanfareSale(this->interactRangeActor, play, giEntry);
         if (customSale < 0) {
             this->getItemId = GI_NONE;
@@ -14919,6 +14951,14 @@ static BottleCatchInfo sBottleCatchInfo[] = {
     { ACTOR_EN_INSECT, ITEM_BUG, PLAYER_IA_BOTTLE_BUG, 0x7A },          // BOTTLE_CATCH_BUGS
 };
 
+static s32 Player_SkipBottlePresentation(Player* this, PlayState* play) {
+#ifdef MO_LH5
+    // A committed Hunt capture always gets its acquisition box, including on a recatch.
+    if (this->av1.bottleCatchType == BOTTLE_CATCH_FISH && Loach_BottledSpecimen(play, &this->actor)) return false;
+#endif
+    return CVarGetInteger(CVAR_ENHANCEMENT("FastBottles"), 0);
+}
+
 void Player_Action_SwingBottle(Player* this, PlayState* play) {
     // Action Variable 2 has two separate uses within the same action.
     // After it is used as `inWater` here, it will be used for `startedTextbox` below.
@@ -14930,14 +14970,23 @@ void Player_Action_SwingBottle(Player* this, PlayState* play) {
     if (LinkAnimation_Update(play, &this->skelAnime)) {
         if (this->av1.bottleCatchType != BOTTLE_CATCH_NONE) {
             if (!this->av2.startedTextbox) {
-                if (CVarGetInteger(CVAR_ENHANCEMENT("FastBottles"), 0)) {
+#ifdef MO_LH2
+                // Snapshot before Fast Bottles can clear the index mid-animation.
+                const s32 caught = this->av1.bottleCatchType - 1;
+                if ((u32)caught >= ARRAY_COUNT(sBottleCatchInfo)) return;
+#endif
+                if (Player_SkipBottlePresentation(this, play)) {
                     this->av1.bottleCatchType = BOTTLE_CATCH_NONE;
                 } else {
                     // 1 is subtracted because `sBottleCatchInfo` does not have an entry for `BOTTLE_CATCH_NONE`
                     Message_StartTextbox(play, sBottleCatchInfo[this->av1.bottleCatchType - 1].textId, &this->actor);
                 }
                 Audio_PlayFanfare(NA_BGM_ITEM_GET | 0x900);
+#ifdef MO_LH2
+                GameInteractor_ExecuteOnPlayerBottleUpdate(sBottleCatchInfo[caught].itemId);
+#else
                 GameInteractor_ExecuteOnPlayerBottleUpdate((sBottleCatchInfo[this->av1.bottleCatchType - 1].itemId));
+#endif
                 this->av2.startedTextbox = true;
             } else if (Message_GetState(&play->msgCtx) == TEXT_STATE_CLOSING) {
                 this->av1.bottleCatchType = BOTTLE_CATCH_NONE;
@@ -14967,19 +15016,39 @@ void Player_Action_SwingBottle(Player* this, PlayState* play) {
                     }
                 }
 
+#ifdef MO_LH2
+                Actor* offered = this->interactRangeActor;
+                int loach = Loach_IsActor(offered);
+                if (loach) {
+                    if (!Loach_CanCatch(play, this, offered)) return;
+                    i = BOTTLE_CATCH_FISH - 1;
+                    catchInfo = &sBottleCatchInfo[i];
+                }
+                if (i < ARRAY_COUNT(sBottleCatchInfo) && GameInteractor_Should(VB_BOTTLE_ACTOR, true, offered) &&
+                    this->interactRangeActor == offered && (!loach || Loach_Catch(play, this, offered))) {
+#else
                 if (GameInteractor_Should(VB_BOTTLE_ACTOR, i < ARRAY_COUNT(sBottleCatchInfo),
                                           this->interactRangeActor)) {
+#endif
+                    if (!loach && offered->id == ACTOR_EN_FISH && IS_LOCAL_WORLD_SHUFFLE) {
+                        if (!Fish_CatchNative(play, this, offered)) return;
+                        loach = true; // Bottle transition already committed by the fish handler.
+                    }
                     // 1 is added because `sBottleCatchInfo` does not have an entry for `BOTTLE_CATCH_NONE`
                     this->av1.bottleCatchType = i + 1;
 
                     this->av2.startedTextbox = false;
-                    if (!CVarGetInteger(CVAR_ENHANCEMENT("FastBottles"), 0)) {
+                    if (!Player_SkipBottlePresentation(this, play)) {
                         this->stateFlags1 |= PLAYER_STATE1_IN_ITEM_CS | PLAYER_STATE1_IN_CUTSCENE;
                     }
-                    this->interactRangeActor->parent = &this->actor;
-
-                    Player_UpdateBottleHeld(play, this, catchInfo->itemId, ABS(catchInfo->itemAction));
-                    if (!CVarGetInteger(CVAR_ENHANCEMENT("FastBottles"), 0)) {
+#ifdef MO_LH2
+                    if (!loach)
+#endif
+                    {
+                        this->interactRangeActor->parent = &this->actor;
+                        Player_UpdateBottleHeld(play, this, catchInfo->itemId, ABS(catchInfo->itemAction));
+                    }
+                    if (!Player_SkipBottlePresentation(this, play)) {
                         Player_AnimPlayOnceAdjusted(play, this, swingEntry->catchAnimation);
                         Player_SetTurnAroundCamera(play, CAM_ITEM_TYPE_4);
                     }
@@ -15040,9 +15109,12 @@ void Player_Action_8084EFC0(Player* this, PlayState* play) {
     if (LinkAnimation_OnFrame(&this->skelAnime, 76.0f)) {
         BottleDropInfo* dropInfo = &D_80854A28[this->itemAction - PLAYER_IA_BOTTLE_FISH];
 
-        Actor_Spawn(&play->actorCtx, play, dropInfo->actorId,
-                    (Math_SinS(this->actor.shape.rot.y) * 5.0f) + this->leftHandPos.x, this->leftHandPos.y,
-                    (Math_CosS(this->actor.shape.rot.y) * 5.0f) + this->leftHandPos.z, 0x4000, this->actor.shape.rot.y,
+        Vec3f pos = { (Math_SinS(this->actor.shape.rot.y) * 5.0f) + this->leftHandPos.x, this->leftHandPos.y,
+                      (Math_CosS(this->actor.shape.rot.y) * 5.0f) + this->leftHandPos.z };
+#ifdef MO_LH4
+        if (dropInfo->actorId == ACTOR_EN_FISH && Loach_Release(play, this, &pos)) return;
+#endif
+        Actor_Spawn(&play->actorCtx, play, dropInfo->actorId, pos.x, pos.y, pos.z, 0x4000, this->actor.shape.rot.y,
                     0, dropInfo->actorParams);
 
         Player_UpdateBottleHeld(play, this, ITEM_BOTTLE, PLAYER_IA_BOTTLE);
@@ -16874,7 +16946,7 @@ void Player_Action_CsAction(Player* this, PlayState* play) {
 int Player_IsDroppingFish(PlayState* play) {
     Player* this = GET_PLAYER(play);
 
-    return (Player_Action_8084EFC0 == this->actionFunc) && (this->itemAction == PLAYER_IA_BOTTLE_FISH);
+    return (Player_Action_8084EFC0 == this->actionFunc) && (this->itemAction == PLAYER_IA_BOTTLE_FISH) && !Fish_HeldRare(this);
 }
 
 s32 Player_StartFishing(PlayState* play) {

@@ -232,13 +232,51 @@ set(ALL_FILES
 ################################################################################
 add_executable(${PROJECT_NAME} ${ALL_FILES})
 
+# Never reuse an object tree across developer access policies.
+set(MO_BUILD_POLICY "Public" CACHE STRING "Mo developer access (Public or Private)")
+set_property(CACHE MO_BUILD_POLICY PROPERTY STRINGS Public Private)
+if(NOT MO_BUILD_POLICY STREQUAL "Public")
+    message(FATAL_ERROR "MO_BUILD_POLICY must be Public in this distribution")
+endif()
+set(policy_lock "${CMAKE_CURRENT_BINARY_DIR}/MoBuildPolicy.txt")
+if(EXISTS "${policy_lock}")
+    file(READ "${policy_lock}" previous_policy)
+    if(NOT previous_policy STREQUAL MO_BUILD_POLICY)
+        message(FATAL_ERROR "Use a separate build directory for a different MO_BUILD_POLICY")
+    endif()
+else()
+    file(WRITE "${policy_lock}" "${MO_BUILD_POLICY}")
+endif()
+set_property(SOURCE soh/Enhancements/game-interactor/GameInteractor_Hooks.cpp
+             APPEND PROPERTY COMPILE_DEFINITIONS "MO_BUILD_ACCESS=0")
+if(WIN32)
+    set(verify_policy "${CMAKE_CURRENT_SOURCE_DIR}/CMake/VerifyMoPolicy.cmake")
+    add_custom_command(TARGET soh POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" "-DBINARY=$<TARGET_FILE:soh>" "-DEXPECT=${MO_BUILD_POLICY}" -P "${verify_policy}"
+        VERBATIM)
+    # Distribution targets are always public, even if invoked from a private build directory.
+    install(CODE "set(BINARY \"$<TARGET_FILE:soh>\")
+set(EXPECT Public)
+include(\"${verify_policy}\")" COMPONENT ship)
+endif()
+# Keep the actor, save reader, dialogue and native hooks on the same gameplay feature set.
+target_compile_definitions(${PROJECT_NAME} PRIVATE MO_LH2=1 MO_LH4=1 MO_LH5=1)
+
 option(SOH_ENABLE_LAKE_DIAGNOSTICS "Enable disposable Lake Shuffle diagnostics" OFF)
 if(SOH_ENABLE_LAKE_DIAGNOSTICS)
     target_compile_definitions(${PROJECT_NAME} PRIVATE SOH_ENABLE_LAKE_DIAGNOSTICS)
 endif()
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
-use_props(${PROJECT_NAME} "${CMAKE_CONFIGURATION_TYPES}" "${DEFAULT_CXX_PROPS}")
+    use_props(${PROJECT_NAME} "${CMAKE_CONFIGURATION_TYPES}" "${DEFAULT_CXX_PROPS}")
+    # DefaultCXX otherwise points every VS tree at the same installed executable.
+    foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+        string(TOUPPER "${config}" config_upper)
+        set_target_properties(soh PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY_${config_upper} "${CMAKE_BINARY_DIR}/${MO_BUILD_POLICY}/${config}"
+            ARCHIVE_OUTPUT_DIRECTORY_${config_upper} "${CMAKE_BINARY_DIR}/${MO_BUILD_POLICY}/${config}"
+            PDB_OUTPUT_DIRECTORY_${config_upper} "${CMAKE_BINARY_DIR}/${MO_BUILD_POLICY}/${config}")
+    endforeach()
 endif()
 
 set(ROOT_NAMESPACE soh)
@@ -739,6 +777,12 @@ endif()
 
 if(NOT CMAKE_SYSTEM_NAME MATCHES "Darwin|NintendoSwitch|CafeOS")
 INSTALL(TARGETS soh DESTINATION . COMPONENT ship)
+if(WIN32)
+    # Check the actual staged copy too, including an install that reports "up-to-date".
+    install(CODE "set(BINARY \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/$<TARGET_FILE_NAME:soh>\")
+set(EXPECT Public)
+include(\"${verify_policy}\")" COMPONENT ship)
+endif()
 endif()
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")

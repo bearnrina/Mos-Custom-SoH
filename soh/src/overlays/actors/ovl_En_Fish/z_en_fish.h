@@ -21,7 +21,14 @@ typedef struct EnFish {
     /* 0x024C */ s16 slowPhase;
     /* 0x024E */ s16 fastPhase;
     /* 0x0250 */ s32 unk_250; // Set to 0 or 5, arg5 of Actor_UpdateBgCheckInfo
-} EnFish; // size = 0x0254
+    // Game-thread only. Released individuals never own a source.
+    u8 sourceId;
+    u8 releasedWeight;
+    u8 dormant;
+    // Preserve native offsets and physics. Only Shuffle wildlife uses the 16-joint pose.
+    u8 wildWeight;
+    Vec3s wildJoints[16], wildMorph[16];
+} EnFish;
 
 typedef enum {
     /* -1 */ FISH_SWIMMING_RESPAWNING = -1, // Used in Zora's Domain; code only uses not 0 or 1, runs away from Player

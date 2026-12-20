@@ -1,28 +1,27 @@
-# Mo's Custom Ship of Harkinian v0.4.0 Beta
+# Mo's Custom SoH v0.5.0 Beta — Local Shuffle Edition
 
-Windows x64 · changes since v0.3.0 Beta
+**Windows x64 · Beta**
 
-## New ways to set up a Shuffle file
+Start a Hylian Loach Hunt or return to an existing adventure. This update expands fishing, protects progression items and changes several rewards.
 
-- Local World Shuffle changes supported routes. Mixed dungeon layouts let a single file use both Original and Master Quest dungeons when both archives are available.
-- Gregforce Quest is an optional adventure within Shuffle Mode. Enable it when creating a file.
-- Shuffle protection now follows the active save automatically. The separate Seed Spoiler Protection option has been removed.
+## Highlights
 
-## Improvements
+- Speed Modifier defaults to 125% and the three gameplay presets restore that value. It no longer affects swimming or stacks with Faster Swim Boosting. Debug Mode and active cheats turn off when you restart the game.
 
-- Local Enemy Shuffle uses updated encounter rules and compatibility checks. Existing supported seeds retain their stored assignments. Regional variety still depends on safe encounters for the room.
-- Local Item Shuffle works alongside the new options. Custom Shop Items and Bank Hylia carry forward, with revised shop pricing, ownership checks and safer payment timing during item messages.
-- Mo’s Features includes refinements to settings and developer controls. Gameplay fixes cover overlapping rewards and Great Fairy interactions.
-- Resource indexing does less work during startup. Existing compatible game archives can load without an extraction directory. Startup errors and early shutdown are handled more reliably.
+- Track five specimens, manage bottle space and earn a fifth bottle. Look for rare fish and returning Pond visitors.
+- Explore Lake Hylia’s expanded wildlife and try Owl Flyaway Rupee, enabled by default.
+- The drawbridge now offers a single shared purple rupee. Zora diving uses green rupees in both rounds.
+- OG+ and Nostalgia+ include enemy size variation and Witching Hour Darkness. Shop counters have higher barriers.
+- Game Over preserves Ruto’s Letter, Magic Beans and captured Big Poes. Tracker updates combine certain saves. Current Local Item rules improve scale handling.
 
-## Sound and text
+## Install or upgrade
 
-Gregforce summons use Enter Zelda from your game data. If you install a compatible Fanfare-Mix pack, the game automatically uses Dungeon Appears instead. An incomplete or unrecognized version falls back to Enter Zelda. No music pack is included.
+Download `Mos-Custom-SoH-v0.5.0-Beta-Windows-x64.zip` and compare its SHA-256 with `SHA256SUMS.txt`. Extract to a new writable folder. Supply your own compatible oot.o2r or oot-mq.o2r, or both for Mixed. Run soh.exe. The ZIP includes installation and upgrade guides.
 
-Overlay notifications use Press Start 2P. Older font preferences switch automatically when the game starts.
+Back up your previous installation before copying saves or settings. Supported old seeds retain their rules. Previously lost progression items are not restored.
 
-## Returning players
+## Beta limits
 
-Local Item Shuffle predates v0.3.0. The previous beta already included the dedicated Shuffle menu, regional enemies, Skulltula timing, Bank Hylia, Custom Shop Items and four embedded presets. Those remain available. Supported saves retain their original rules and progression.
+Startup, first pause and some saves can take extra time. Enemy variety depends on the area. Terrain can make owl drops unreachable. Optional animations and alternate audio require compatible packs. See KNOWN-ISSUES.md in the download.
 
-Use a fresh folder, keep a backup and follow [the upgrade guide](INSTALL.md). Read the [known issues](KNOWN-ISSUES.md) before reporting a problem.
+Thanks to Harbour Masters, the Shipwright and Randomizer communities, BIG ANTMO, SITTON76 and all contributors credited in CREDITS.md and Notices.

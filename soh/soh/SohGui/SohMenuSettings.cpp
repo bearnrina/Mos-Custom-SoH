@@ -278,6 +278,7 @@ void SohMenu::AddMenuSettings() {
 
     AddWidget(path, "About", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, MO_PRODUCT_TITLE, WIDGET_TEXT);
+
     AddWidget(path, "Upstream Ship of Harkinian " + std::string(gBuildVersion), WIDGET_TEXT);
     for (uint32_t i = 0; i < ResourceMgr_GetNumGameVersions(); i++) {
         AddWidget(path, GetGameVersionString(i), WIDGET_TEXT);

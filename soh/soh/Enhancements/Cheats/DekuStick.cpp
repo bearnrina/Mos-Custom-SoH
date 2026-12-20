@@ -24,7 +24,7 @@ bool MoDurableSticksEnabled(void) {
 }
 
 bool MoShuffleEquipmentRestricted(void) {
-    return gPlayState != nullptr && gSaveContext.gameMode == GAMEMODE_NORMAL && IS_LOCAL_WORLD_SHUFFLE;
+    return !MoPrivateDevToolsAvailable() && gPlayState != nullptr && gSaveContext.gameMode == GAMEMODE_NORMAL && IS_LOCAL_WORLD_SHUFFLE;
 }
 
 bool MoSuperTunicEnabled(void) {
@@ -62,7 +62,7 @@ void RegisterDekuStickCheats() {
     NormalizeEquipmentCheats(MoShuffleEquipmentRestricted());
 
     // The load event runs before the new PlayState exists.
-    COND_HOOK(OnLoadGame, true, [](int32_t) { NormalizeEquipmentCheats(IS_LOCAL_WORLD_SHUFFLE); });
+    COND_HOOK(OnLoadGame, true, [](int32_t) { NormalizeEquipmentCheats(!MoPrivateDevToolsAvailable() && IS_LOCAL_WORLD_SHUFFLE); });
     COND_HOOK(OnGameFrameUpdate, true, [] { NormalizeEquipmentCheats(MoShuffleEquipmentRestricted()); });
 
     COND_VB_SHOULD(VB_DEKU_STICK_BREAK, true, {
@@ -87,7 +87,7 @@ void RegisterDekuStickCheats() {
 static RegisterShipInitFunc initFunc(RegisterDekuStickCheats,
                                     { CVAR_DEKU_STICK_NAME, CVAR_DURABLE_STICKS, CVAR_SUPER_TUNIC, CVAR_FIREPROOF_SHIELD });
 
-bool MoResetRemainingCheats(bool rebind) {
+static bool ResetActiveCheats(bool rebind) {
     static constexpr const char* offCheats[] = {
         CVAR_CHEAT("InfiniteMoney"), CVAR_CHEAT("InfiniteHealth"), CVAR_CHEAT("InfiniteAmmo"),
         CVAR_CHEAT("InfiniteMagic"), CVAR_CHEAT("InfiniteNayru"), CVAR_CHEAT("InfiniteEponaBoost"),
@@ -106,6 +106,24 @@ bool MoResetRemainingCheats(bool rebind) {
     if (CVarGetInteger(betaWorld, 0xFFEF) != 0xFFEF) {
         CVarClear(betaWorld);
         changed = true;
+    }
+    return changed;
+}
+
+bool MoResetRemainingCheats(bool rebind) {
+    return !MoPrivateDevToolsAvailable() && ResetActiveCheats(rebind);
+}
+
+// Only process startup resets private sessions. Never erase control mappings or enhancement preferences.
+bool MoResetSessionCheats() {
+    bool changed = ResetActiveCheats(false);
+    static constexpr const char* sessionFlags[] = {
+        CVAR_DEVELOPER_TOOLS("DebugEnabled"), CVAR_DEVELOPER_TOOLS("RegEditEnabled"),
+        CVAR_DEVELOPER_TOOLS("SkulltulaDebugEnabled"), CVAR_DEVELOPER_TOOLS("FrameAdvanceTick"),
+        CVAR_CHEAT("NoClip"), CVAR_CHEAT("MoonJumpOnL"), CVAR_SUPER_TUNIC, CVAR_FIREPROOF_SHIELD,
+    };
+    for (const char* name : sessionFlags) {
+        changed |= ClearEnabledCheat(name);
     }
     return changed;
 }

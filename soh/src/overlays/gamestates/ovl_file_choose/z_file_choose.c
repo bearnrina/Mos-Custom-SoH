@@ -370,6 +370,9 @@ enum {
     SHUFFLE_CONFIG_SHOP_ROW,
     SHUFFLE_CONFIG_BANK_ROW,
     SHUFFLE_CONFIG_GREGFORCE_ROW,
+#ifdef MO_LH4
+    SHUFFLE_CONFIG_LOACH_ROW,
+#endif
     SHUFFLE_CONFIG_LAYOUT_ROW,
     SHUFFLE_CONFIG_ROW_COUNT,
     SHUFFLE_CONFIG_VISIBLE_ROWS = 7,
@@ -377,7 +380,11 @@ enum {
 
 static const char* const sShuffleConfigLabels[SHUFFLE_CONFIG_ROW_COUNT] = {
     "Local Item Shuffle", "Local Enemy Shuffle", "Local World Shuffle", "Skulltula Shuffle",
-    "Custom Shop Items", "Bank Hylia", "Gregforce Quest", "MQ Dungeon Layout",
+    "Custom Shop Items", "Bank Hylia", "Gregforce Quest",
+#ifdef MO_LH4
+    "Hylian Loach Hunt",
+#endif
+    "MQ Dungeon Layout",
 };
 
 static void FileChoose_DrawFrozenShuffleOptions(FileChooseContext* this, const SaveFileMetaInfo* meta, u8 alpha) {
@@ -390,6 +397,9 @@ static void FileChoose_DrawFrozenShuffleOptions(FileChooseContext* this, const S
         config->customShopItems,
         config->bankHylia,
         NewGameConfig_GregforceEnabled(config),
+#ifdef MO_LH4
+        config->loachEnabled,
+#endif
         meta->shuffleDungeonLayout != NEW_GAME_DUNGEON_ORIGINAL,
     };
     s16 y = 92;
@@ -886,7 +896,7 @@ static void FileChoose_BeginShuffleSession(FileChooseContext* this) {
         .mapMania = NEW_GAME_CONFIG_OFF,
         .requireChildWallet = NEW_GAME_CONFIG_ON,
         .itemBackend = NEW_GAME_BACKEND_LOCAL_WORLD,
-        .itemRulesVersion = NEW_GAME_LOCAL_WORLD_RULES_V6,
+        .itemRulesVersion = NEW_GAME_LOCAL_WORLD_RULES_V7,
         .enemyBackend = NEW_GAME_BACKEND_HYBRID_ENEMY,
         .enemyRulesVersion = NEW_GAME_HYBRID_ENEMY_RULES_DEFAULT,
         .sectionVersion = NEW_GAME_CONFIG_VERSION_V4,
@@ -994,6 +1004,9 @@ static const u8 sShuffleConfigOnValues[SHUFFLE_CONFIG_LAYOUT_ROW] = {
     [SHUFFLE_CONFIG_SHOP_ROW] = NEW_GAME_CONFIG_ON,
     [SHUFFLE_CONFIG_BANK_ROW] = NEW_GAME_CONFIG_ON,
     [SHUFFLE_CONFIG_GREGFORCE_ROW] = NEW_GAME_CONFIG_ON,
+#ifdef MO_LH4
+    [SHUFFLE_CONFIG_LOACH_ROW] = NEW_GAME_CONFIG_ON,
+#endif
 };
 
 static void FileChoose_ShuffleConfigFields(NewGameConfigSaveData* config, u8* layout, u8** fields) {
@@ -1004,6 +1017,9 @@ static void FileChoose_ShuffleConfigFields(NewGameConfigSaveData* config, u8* la
     fields[SHUFFLE_CONFIG_SHOP_ROW] = &config->customShopItems;
     fields[SHUFFLE_CONFIG_BANK_ROW] = &config->bankHylia;
     fields[SHUFFLE_CONFIG_GREGFORCE_ROW] = &config->gregforceEnabled;
+#ifdef MO_LH4
+    fields[SHUFFLE_CONFIG_LOACH_ROW] = &config->loachEnabled;
+#endif
     fields[SHUFFLE_CONFIG_LAYOUT_ROW] = layout;
 }
 
@@ -1016,6 +1032,9 @@ static bool FileChoose_ShuffleChoiceAvailable(const FileChooseContext* this, u8 
         return value ? ResourceMgr_GameHasMasterQuest() : ResourceMgr_GameHasOriginal();
     }
     if (row == SHUFFLE_CONFIG_SKULLTULA_ROW || row == SHUFFLE_CONFIG_WORLD_ROW ||
+#ifdef MO_LH4
+        row == SHUFFLE_CONFIG_LOACH_ROW ||
+#endif
         row == SHUFFLE_CONFIG_GREGFORCE_ROW)
         return !NewGameConfig_LakeDiagnostic() || value == 0;
     if (row == SHUFFLE_CONFIG_SHOP_ROW && this->localShuffleConfig.itemShuffle == NEW_GAME_CONFIG_OFF) {
@@ -1029,7 +1048,7 @@ static void FileChoose_SetShuffleBackends(NewGameConfigSaveData* config) {
     const bool items = config->itemShuffle == NEW_GAME_CONFIG_LOCAL;
     const bool enemies = config->enemyShuffle == NEW_GAME_CONFIG_LOCAL;
     config->itemBackend = items ? NEW_GAME_BACKEND_LOCAL_WORLD : NEW_GAME_BACKEND_NONE;
-    config->itemRulesVersion = items ? NEW_GAME_LOCAL_WORLD_RULES_V6 : 0;
+    config->itemRulesVersion = items ? NEW_GAME_LOCAL_WORLD_RULES_V7 : 0;
     config->requireChildWallet = items || enemies ? NEW_GAME_CONFIG_ON : NEW_GAME_CONFIG_OFF;
     if (!items) {
         config->customShopItems = NEW_GAME_CONFIG_OFF;
@@ -2291,6 +2310,9 @@ enum {
     SHUFFLE_CONFIG_FOOTER_Y = 185,
 };
 
+#ifdef MO_LH4
+const char gFileChooseHuntTooltip[] = "Hunt five rare Hylian Loaches that appear at dawn, dusk or the witching hour.";
+#endif
 const char gFileChooseGregforceTooltip[] = "Restore the Triforce of Courage and help Greg recover his lost memories!";
 
 const char* FileChoose_GetShuffleTooltip(GameState* state, float x, float y) {
@@ -2306,11 +2328,14 @@ const char* FileChoose_GetShuffleTooltip(GameState* state, float x, float y) {
     static const char* tooltips[SHUFFLE_CONFIG_ROW_COUNT] = {
         "Shuffles items within their regions.",
         "Shuffles enemies within their regions.",
-        "Shuffles regional entrances while preserving regional identities.",
-        "Shuffles nighttime Gold Skulltulas to appear at dusk/dawn.",
+        "Shuffles regional entrances while preserving local identity.",
+        "Shuffles night time Gold Skulltula to appear at dusk or dawn.",
         "Enables custom merchandise and progression backups.",
-        "Enables rupee storage for wallet surplus.",
+        "Join Bank Hylia to enable rupee storage and participate in the Child Interest Program.",
         gFileChooseGregforceTooltip,
+#ifdef MO_LH4
+        gFileChooseHuntTooltip,
+#endif
         "Uses original dungeon layouts.",
     };
     const u8 row = sShuffleConfigFirstVisibleRow +
@@ -3500,31 +3525,37 @@ static const char* randoVersionWarningText[] = {
     "This save was created on a different version of SoH.\nThings may be broken. Play at your own risk.",
 };
 
-void FileChoose_DrawRandoSaveVersionWarning(GameState* thisx) {
+void FileChoose_DrawSaveWarnings(GameState* thisx) {
     FileChooseContext* this = (FileChooseContext*)thisx;
 
     OPEN_DISPS(this->state.gfxCtx);
 
-    // Draw rando seed warning when build version doesn't match for Major or Minor number
+    // The debug creation preset affects inventory. Even Off skips the opening on Normal File 1.
+    bool creating = this->menuMode == FS_MENU_MODE_CONFIG && this->configMode == CM_NAME_ENTRY &&
+                    this->buttonIndex == FS_BTN_SELECT_FILE_1 &&
+                    (this->questType[0] == QUEST_NORMAL || this->questType[0] == QUEST_MASTER);
     for (int fileIndex = 0; fileIndex < 3; fileIndex++) {
-        if (Save_GetSaveMetaInfo(fileIndex)->randoSave == 1 && this->menuMode == FS_MENU_MODE_SELECT &&
-            (gBuildVersionMajor != Save_GetSaveMetaInfo(fileIndex)->buildVersionMajor ||
-             gBuildVersionMinor != Save_GetSaveMetaInfo(fileIndex)->buildVersionMinor)) {
-
-            // Use file info alpha to match fading
-            u8 textAlpha = this->fileInfoAlpha[fileIndex];
+        const SaveFileMetaInfo* meta = Save_GetSaveMetaInfo(fileIndex);
+        bool selecting = this->menuMode == FS_MENU_MODE_SELECT && this->selectedFileIndex == fileIndex &&
+                         this->fileInfoAlpha[fileIndex] > 0;
+        bool normalFile = selecting && meta->valid && FileChoose_IsSaveCompatible(meta) && !meta->randoSave &&
+                          !meta->gregforceSave && !meta->localWorldShuffle;
+        bool debugWarning = fileIndex == FS_BTN_SELECT_FILE_1 && (creating || normalFile) && MoDebugModeEnabled();
+        bool versionWarning = meta->randoSave && this->menuMode == FS_MENU_MODE_SELECT &&
+                              (gBuildVersionMajor != meta->buildVersionMajor ||
+                               gBuildVersionMinor != meta->buildVersionMinor);
+        if (debugWarning || versionWarning) {
+            u8 textAlpha = creating ? 225 : this->fileInfoAlpha[fileIndex];
             if (textAlpha >= 200) {
                 textAlpha = 225;
             }
 
             // Compute the height for a "squished" textbox texture
-            s16 height = ((gSaveContext.language == LANGUAGE_ENG) || (gSaveContext.language == LANGUAGE_JPN))
-                             ? 32
-                             : 40; // English is only 2 lines
-            // float math to get a S5.10 number that will squish the texture
-            f32 texCoordinateHeightF = 512 / ((f32)height / 64);
-            s16 texCoordinateHeightScale = texCoordinateHeightF + 0.5f;
-            s16 bottomOffset = 4;
+            s16 height = (debugWarning || gSaveContext.language == LANGUAGE_ENG ||
+                          gSaveContext.language == LANGUAGE_JPN) ? 32 : 40;
+            s16 texCoordinateHeightScale = 512 / ((f32)height / 64) + 0.5f;
+            // Leave the Decide and Cancel hints visible under the file panel.
+            s16 bottomOffset = debugWarning ? SCREEN_HEIGHT - height - 2 : 4;
 
             Gfx_SetupDL_39Opa(this->state.gfxCtx);
             gDPSetAlphaDither(POLY_OPA_DISP++, G_AD_DISABLE);
@@ -3538,8 +3569,21 @@ void FileChoose_DrawRandoSaveVersionWarning(GameState* thisx) {
                                 (SCREEN_WIDTH - 32) << 2, (SCREEN_HEIGHT - bottomOffset) << 2, G_TX_RENDERTILE, 0, 0,
                                 1 << 10, texCoordinateHeightScale << 1);
 
-            Interface_DrawTextLine(this->state.gfxCtx, randoVersionWarningText[gSaveContext.language], 36,
-                                   SCREEN_HEIGHT - height, 255, 255, 255, textAlpha, 0.8f, 1);
+            if (debugWarning) {
+                const char* first = "Debug Mode is on. File 1 opens Scene Selection.";
+                const char* second = "Turn Debug Mode off to resume normally.";
+                if (creating) {
+                    int preset = CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugSaveFileMode"), 1);
+                    first = "Debug Mode is on. File 1 skips the opening.";
+                    second = preset == 0 ? "Debug Save File Mode: Off" :
+                             preset == 2 ? "Debug Save File Mode: Maxed" : "Debug Save File Mode: Vanilla";
+                }
+                Interface_DrawTextLine(this->state.gfxCtx, first, 40, 6, 255, 220, 100, textAlpha, 0.65f, 1);
+                Interface_DrawTextLine(this->state.gfxCtx, second, 40, 18, 255, 255, 255, textAlpha, 0.65f, 1);
+            } else {
+                Interface_DrawTextLine(this->state.gfxCtx, randoVersionWarningText[gSaveContext.language], 36,
+                                       SCREEN_HEIGHT - height, 255, 255, 255, textAlpha, 0.8f, 1);
+            }
         }
     }
 
@@ -3813,8 +3857,8 @@ void FileChoose_Main(GameState* thisx) {
         gSPTextureRectangle(POLY_OPA_DISP++, 0x0168, 0x0330, 0x03A8, 0x0370, G_TX_RENDERTILE, 0, 0, 0x0400, 0x0400);
     }
 
-    // Draw rando save version warning over the controls text, but before the screen fill fade out
-    FileChoose_DrawRandoSaveVersionWarning(&this->state);
+    // Draw file warnings before the screen fill fade out.
+    FileChoose_DrawSaveWarnings(&this->state);
 
     gDPPipeSync(POLY_OPA_DISP++);
     gSPDisplayList(POLY_OPA_DISP++, sScreenFillSetupDL);

@@ -13,7 +13,7 @@ extern SaveContext gSaveContext;
 #define CVAR_INFINITE_MAGIC_VALUE CVarGetInteger(CVAR_INFINITE_MAGIC_NAME, CVAR_INFINITE_MAGIC_DEFAULT)
 
 void OnGameFrameUpdateInfiniteMagic() {
-    if (!GameInteractor::IsSaveLoaded(true)) {
+    if (!GameInteractor::IsToolSessionLoaded(true)) {
         return;
     }
 

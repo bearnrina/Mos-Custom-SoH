@@ -147,6 +147,9 @@ Anchor* Anchor::Instance;
 
 extern "C" char** cameraStrings;
 extern "C" const char gFileChooseGregforceTooltip[];
+#ifdef MO_LH4
+extern "C" const char gFileChooseHuntTooltip[];
+#endif
 
 extern "C" void PadMgr_ThreadEntry(PadMgr* padMgr);
 std::vector<std::shared_ptr<std::string>> cameraStdStrings;
@@ -320,7 +323,11 @@ OTRGlobals::OTRGlobals() {
             const float x = 160.0f + (mouse.x - origin.x - size.x / 2) * (240.0f * aspectRatio / size.x);
             const float y = (mouse.y - origin.y) * (240.0f / size.y);
             if (const char* tooltip = FileChoose_GetShuffleTooltip(gGameState, x, y)) {
-                if (tooltip != gFileChooseGregforceTooltip) {
+                if (tooltip != gFileChooseGregforceTooltip
+#ifdef MO_LH4
+                    && tooltip != gFileChooseHuntTooltip
+#endif
+                ) {
                     ImGui::SetTooltip("%s", UIWidgets::WrappedText(tooltip).c_str());
                     return;
                 }
@@ -1592,13 +1599,14 @@ extern "C" void InitOTR(int argc, char* argv[]) {
     conf->RegisterVersionUpdater(std::make_shared<SOH::ConfigVersion7Updater>());
     conf->RunVersionUpdates();
 
-    if (MoResetRemainingCheats(false)) CVarSave();
-
-    // Reset only the Debug master before any gameplay or Debug shortcuts can run.
-    if (CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0)) {
-        CVarSetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0);
-        OTRGlobals::Instance->context->GetConsoleVariables()->Save();
+    // Normalize migrated settings before the menu and gameplay hooks consume them.
+    gWalkSpeedToggle = 0;
+    bool sessionChanged = MoResetSessionCheats();
+    if (!CVarGet(CVAR_CHEAT("SpeedModifier.Value"))) {
+        CVarSetFloat(CVAR_CHEAT("SpeedModifier.Value"), MO_SPEED_MODIFIER_DEFAULT);
+        sessionChanged = true;
     }
+    if (sessionChanged) CVarSave();
 
     SohGui::SetupGuiElements();
     SohGui::SetupMenuElements();
@@ -1977,7 +1985,9 @@ ImFont* OTRGlobals::CreateFontWithSize(float size, std::string fontPath, bool is
             Ship::Context::GetRawInstance()->GetResourceManager()->LoadResource(fontPath, false, initData));
         ImFontConfig fontConf;
         fontConf.FontDataOwnedByAtlas = false;
-        const ImWchar* glyph_ranges = isJapaneseFont ? mImGuiIo->Fonts->GetGlyphRangesJapanese() : nullptr;
+        // Keep the default Latin range and include the product title separator.
+        static const ImWchar menuRanges[] = { 0x0020, 0x00FF, 0x2014, 0x2014, 0 };
+        const ImWchar* glyph_ranges = isJapaneseFont ? mImGuiIo->Fonts->GetGlyphRangesJapanese() : menuRanges;
         font = mImGuiIo->Fonts->AddFontFromMemoryTTF(fontData->Data, static_cast<int>(fontData->DataSize), size,
                                                      &fontConf, glyph_ranges);
     }

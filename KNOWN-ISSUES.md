@@ -1,9 +1,17 @@
-# Known issues · v0.4.0 Beta
+# Known issues and limits · v0.5.0 Beta
 
-- Startup and the first opening of the pause menu can take longer than later visits. Resource indexing has improved, but the delay can still occur.
-- Some minigame rewards remain outside Local Item Shuffle. A duplicate Silver Scale reward currently falls back to a Blue Rupee. No Scale-related progression blocker was verified.
-- A repeated console registration warning can appear during startup. Include any separate error message if reporting a startup failure.
-- Enemy variety depends on region, safe placement and scripted encounters. Some enemies deliberately stay in their original locations.
-- Mixed layouts need both compatible game archives. Save support and optional texture packs have been checked on representative configurations. Keep backups and try a clean installation before diagnosing mod conflicts.
+## Delays and warnings
 
-Use [GitHub Issues](https://github.com/bearnrina/Mos-Custom-SoH/issues). Describe the mode, layout and steps without revealing hidden discoveries. Keep personal details and game files private.
+Startup, the first pause and some saves can take longer than usual. Wait for disk activity to finish. A repeated console registration warning can appear during startup. If startup stops, include any separate error in your report.
+
+## Gameplay limits
+
+- Eligible enemy replacements depend on region, age, time, terrain and safe placements. A rare encounter may take several visits.
+- A departing owl can drop a rupee on inaccessible terrain. Make room in your wallet before attempting one-time rewards.
+- Some minigame rewards stay fixed. Game Over protections prevent future losses of certain items. They cannot repair a historical file already missing one.
+
+## Resources and coverage
+
+Mixed layouts require both game archives. Optional flips need matching animation assets. An incomplete optional fanfare pack uses the native cue. External packs can conflict with each other.
+
+Tests sampled historical saves, configurations and progression routes. They did not cover every seed, controller, graphics backend, continuous scale route or combination of mods. See [Troubleshooting](TROUBLESHOOTING.md).

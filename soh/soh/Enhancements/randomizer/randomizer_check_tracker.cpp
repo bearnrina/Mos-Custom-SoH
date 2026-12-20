@@ -804,6 +804,9 @@ void CheckTrackerLoadGame(int32_t fileNum) {
             }
         }
     }
+    // Non-randomizer loads reveal the remaining areas together. Refresh only marks the
+    // item tracker dirty, so no intermediate mask is observable by the next draw.
+    bool revealedAreas = false;
     for (int i = RCAREA_KOKIRI_FOREST; i < RCAREA_INVALID; i++) {
         if (!IsAreaSpoiled(static_cast<RandomizerCheckArea>(i)) &&
 
@@ -820,8 +823,17 @@ void CheckTrackerLoadGame(int32_t fileNum) {
                   RO_MQ_DUNGEONS_SET_NUMBER &&
               (OTRGlobals::Instance->gRandomizer->GetRandoSettingValue(RSK_MQ_DUNGEON_COUNT) == MAX_MQ_DUNGEON_COUNT ||
                OTRGlobals::Instance->gRandomizer->GetRandoSettingValue(RSK_MQ_DUNGEON_COUNT) == 0)))) {
-            SetAreaSpoiled(static_cast<RandomizerCheckArea>(i));
+            if (IS_RANDO) {
+                SetAreaSpoiled(static_cast<RandomizerCheckArea>(i));
+            } else {
+                areasSpoiled |= (1u << i);
+                revealedAreas = true;
+            }
         }
+    }
+    if (revealedAreas) {
+        SaveManager::Instance->SaveSection(gSaveContext.fileNum, sectionId, true);
+        RefreshItemTrackerMainWindow();
     }
     if (OTRGlobals::Instance->gRandomizer->GetRandoSettingValue(RSK_LINKS_POCKET) != RO_LINKS_POCKET_NOTHING &&
         IS_RANDO) {

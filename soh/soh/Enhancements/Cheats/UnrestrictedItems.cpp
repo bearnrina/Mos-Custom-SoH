@@ -13,7 +13,7 @@ extern PlayState* gPlayState;
 #define CVAR_UNRESTRICTED_ITEMS_VALUE CVarGetInteger(CVAR_UNRESTRICTED_ITEMS_NAME, CVAR_UNRESTRICTED_ITEMS_DEFAULT)
 
 void OnGameFrameUpdateUnrestrictedItems() {
-    if (!GameInteractor::IsSaveLoaded(true)) {
+    if (!GameInteractor::IsToolSessionLoaded(true)) {
         return;
     }
 

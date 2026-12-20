@@ -1,3 +1,4 @@
+#include "soh/Enhancements/ExtraModes/LoachQuest.h"
 #include "item_outline.h"
 #include "z_kaleido_scope.h"
 #include "textures/parameter_static/parameter_static.h"
@@ -179,7 +180,7 @@ void KaleidoScope_DrawItemCycleExtras(PlayState* play, u8 slot, u8 canCycle, u8 
         }
     }
 
-    u8 slotItem = gSaveContext.inventory.items[slot];
+    u8 slotItem = Inventory_CellItem(slot);
     u8 showLeftItem = leftItem != ITEM_NONE && slotItem != leftItem;
     u8 showRightItem = rightItem != ITEM_NONE && slotItem != rightItem && leftItem != rightItem;
 
@@ -271,7 +272,7 @@ void KaleidoScope_HandleItemCycleExtras(PlayState* play, u8 slot, bool canCycle,
     Input* input = &play->state.input[0];
     PauseContext* pauseCtx = &play->pauseCtx;
     bool dpad = (CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) && !CHECK_BTN_ALL(input->cur.button, BTN_CUP));
-    u8 slotItem = gSaveContext.inventory.items[slot];
+    u8 slotItem = Inventory_CellItem(slot);
     u8 hasLeftItem = leftItem != ITEM_NONE && slotItem != leftItem;
     u8 hasRightItem = rightItem != ITEM_NONE && slotItem != rightItem && leftItem != rightItem;
 
@@ -300,7 +301,12 @@ void KaleidoScope_HandleItemCycleExtras(PlayState* play, u8 slot, bool canCycle,
                     }
                 }
             }
-            gSaveContext.inventory.items[slot] = rightItem;
+            if (slot == SLOT_TRADE_ADULT && Loach_BonusItem() != ITEM_NONE) {
+                Loach_SelectBonus(rightItem == Loach_BonusItem());
+            } else {
+                Loach_BottleWrite(slot);
+                gSaveContext.inventory.items[slot] = rightItem;
+            }
         } else if ((pauseCtx->stickRelX < -30 || pauseCtx->stickRelY < -30) ||
                    dpad && CHECK_BTN_ANY(input->press.button, BTN_DLEFT | BTN_DDOWN)) {
             Audio_PlaySfxGeneral(NA_SE_SY_CURSOR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
@@ -318,7 +324,12 @@ void KaleidoScope_HandleItemCycleExtras(PlayState* play, u8 slot, bool canCycle,
                     }
                 }
             }
-            gSaveContext.inventory.items[slot] = leftItem;
+            if (slot == SLOT_TRADE_ADULT && Loach_BonusItem() != ITEM_NONE) {
+                Loach_SelectBonus(leftItem == Loach_BonusItem());
+            } else {
+                Loach_BottleWrite(slot);
+                gSaveContext.inventory.items[slot] = leftItem;
+            }
         }
         gCurrentItemCyclingSlot = pauseCtx->cursorSlot[PAUSE_ITEM] == slot ? slot : -1;
     }
@@ -354,9 +365,16 @@ void KaleidoScope_HandleItemCycles(PlayState* play) {
         true);
 
     // handle the adult trade select
-    KaleidoScope_HandleItemCycleExtras(play, SLOT_TRADE_ADULT,
+    if (Loach_BonusItem() != ITEM_NONE) {
+        u8 trade = gSaveContext.inventory.items[SLOT_TRADE_ADULT];
+        u8 other = Loach_ShowBonus() ? trade : Loach_BonusItem();
+        KaleidoScope_HandleItemCycleExtras(play, SLOT_TRADE_ADULT, !LINK_IS_CHILD && trade != ITEM_NONE,
+                                           other, other, false);
+    } else {
+        KaleidoScope_HandleItemCycleExtras(play, SLOT_TRADE_ADULT,
                                        IS_RANDO && Randomizer_GetSettingValue(RSK_SHUFFLE_ADULT_TRADE),
                                        Randomizer_GetPrevAdultTradeItem(), Randomizer_GetNextAdultTradeItem(), true);
+    }
 
     // Handle Nayru's Love/Roc's Feather
     KaleidoScope_HandleItemCycleExtras(play, SLOT_NAYRUS_LOVE, ((IS_RANDO && Randomizer_GetSettingValue(RSK_ROCS_FEATHER)) ||
@@ -378,9 +396,16 @@ void KaleidoScope_DrawItemCycles(PlayState* play) {
                         : INV_CONTENT(ITEM_TRADE_CHILD) + 1));
 
     // draw the adult trade select
-    KaleidoScope_DrawItemCycleExtras(play, SLOT_TRADE_ADULT,
+    if (Loach_BonusItem() != ITEM_NONE) {
+        u8 trade = gSaveContext.inventory.items[SLOT_TRADE_ADULT];
+        u8 other = Loach_ShowBonus() ? trade : Loach_BonusItem();
+        KaleidoScope_DrawItemCycleExtras(play, SLOT_TRADE_ADULT, !LINK_IS_CHILD && trade != ITEM_NONE,
+                                           other, other);
+    } else {
+        KaleidoScope_DrawItemCycleExtras(play, SLOT_TRADE_ADULT,
                                      IS_RANDO && Randomizer_GetSettingValue(RSK_SHUFFLE_ADULT_TRADE),
                                      Randomizer_GetPrevAdultTradeItem(), Randomizer_GetNextAdultTradeItem());
+    }
 
     // Draw Nayru's Love/Roc's Feather
     KaleidoScope_DrawItemCycleExtras(play, SLOT_NAYRUS_LOVE, ((IS_RANDO && Randomizer_GetSettingValue(RSK_ROCS_FEATHER)) ||
@@ -454,14 +479,14 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
 
                 // Seem necessary to match
                 if (pauseCtx->cursorX[PAUSE_ITEM]) {}
-                if (gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]]) {}
+                if (Inventory_CellItem(pauseCtx->cursorPoint[PAUSE_ITEM])) {}
 
                 while (moveCursorResult == 0) {
                     if ((pauseCtx->stickRelX < -30) || (dpad && CHECK_BTN_ALL(input->press.button, BTN_DLEFT))) {
                         if (pauseCtx->cursorX[PAUSE_ITEM] != 0) {
                             pauseCtx->cursorX[PAUSE_ITEM] -= 1;
                             pauseCtx->cursorPoint[PAUSE_ITEM] -= 1;
-                            if ((gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]] != ITEM_NONE) ||
+                            if ((Inventory_CellItem(pauseCtx->cursorPoint[PAUSE_ITEM]) != ITEM_NONE) ||
                                 pauseAnyCursor) {
                                 moveCursorResult = 1;
                             }
@@ -493,7 +518,7 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                         if (pauseCtx->cursorX[PAUSE_ITEM] < 5) {
                             pauseCtx->cursorX[PAUSE_ITEM] += 1;
                             pauseCtx->cursorPoint[PAUSE_ITEM] += 1;
-                            if ((gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]] != ITEM_NONE) ||
+                            if ((Inventory_CellItem(pauseCtx->cursorPoint[PAUSE_ITEM]) != ITEM_NONE) ||
                                 pauseAnyCursor) {
                                 moveCursorResult = 1;
                             }
@@ -525,7 +550,7 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                 }
 
                 if (moveCursorResult == 1) {
-                    cursorItem = gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]];
+                    cursorItem = Inventory_CellItem(pauseCtx->cursorPoint[PAUSE_ITEM]);
                 }
 
                 osSyncPrintf("【Ｘ cursor=%d(%) (cur_xpt=%d)(ok_fg=%d)(ccc=%d)(key_angle=%d)】  ",
@@ -542,7 +567,7 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
 
                 cursorPoint = cursorX = cursorY = 0;
                 while (true) {
-                    if (gSaveContext.inventory.items[cursorPoint] != ITEM_NONE) {
+                    if (Inventory_CellItem(cursorPoint) != ITEM_NONE) {
                         pauseCtx->cursorPoint[PAUSE_ITEM] = cursorPoint;
                         pauseCtx->cursorX[PAUSE_ITEM] = cursorX;
                         pauseCtx->cursorY[PAUSE_ITEM] = cursorY;
@@ -578,7 +603,7 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                 cursorPoint = cursorX = 5;
                 cursorY = 0;
                 while (true) {
-                    if (gSaveContext.inventory.items[cursorPoint] != ITEM_NONE) {
+                    if (Inventory_CellItem(cursorPoint) != ITEM_NONE) {
                         pauseCtx->cursorPoint[PAUSE_ITEM] = cursorPoint;
                         pauseCtx->cursorX[PAUSE_ITEM] = cursorX;
                         pauseCtx->cursorY[PAUSE_ITEM] = cursorY;
@@ -618,7 +643,7 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                             if (pauseCtx->cursorY[PAUSE_ITEM] != 0) {
                                 pauseCtx->cursorY[PAUSE_ITEM] -= 1;
                                 pauseCtx->cursorPoint[PAUSE_ITEM] -= 6;
-                                if ((gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]] != ITEM_NONE) ||
+                                if ((Inventory_CellItem(pauseCtx->cursorPoint[PAUSE_ITEM]) != ITEM_NONE) ||
                                     pauseAnyCursor) {
                                     moveCursorResult = 1;
                                 }
@@ -633,7 +658,7 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                             if (pauseCtx->cursorY[PAUSE_ITEM] < 3) {
                                 pauseCtx->cursorY[PAUSE_ITEM] += 1;
                                 pauseCtx->cursorPoint[PAUSE_ITEM] += 6;
-                                if ((gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]] != ITEM_NONE) ||
+                                if ((Inventory_CellItem(pauseCtx->cursorPoint[PAUSE_ITEM]) != ITEM_NONE) ||
                                     pauseAnyCursor) {
                                     moveCursorResult = 1;
                                 }
@@ -658,15 +683,15 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
             pauseCtx->cursorColorSet = 4;
 
             if (moveCursorResult == 1) {
-                cursorItem = gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]];
+                cursorItem = Inventory_CellItem(pauseCtx->cursorPoint[PAUSE_ITEM]);
             } else if (moveCursorResult != 2) {
-                cursorItem = gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]];
+                cursorItem = Inventory_CellItem(pauseCtx->cursorPoint[PAUSE_ITEM]);
             }
 
             pauseCtx->cursorItem[PAUSE_ITEM] = cursorItem;
             pauseCtx->cursorSlot[PAUSE_ITEM] = cursorSlot;
 
-            if (!CHECK_AGE_REQ_SLOT(cursorSlot)) {
+            if (!((cursorSlot == SLOT_TRADE_ADULT && Loach_ShowBonus()) || CHECK_AGE_REQ_SLOT(cursorSlot))) {
                 pauseCtx->nameColorSet = 1;
             }
 
@@ -676,6 +701,8 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
 
                 if ((pauseCtx->debugState == 0) && (pauseCtx->state == 6) && (pauseCtx->unk_1E4 == 0)) {
                     KaleidoScope_HandleItemCycles(play);
+                    if (cursorSlot == SLOT_TRADE_ADULT && Loach_BonusItem() != ITEM_NONE)
+                        pauseCtx->cursorItem[PAUSE_ITEM] = cursorItem = Inventory_CellItem(cursorSlot);
                     u16 buttonsToCheck = BTN_CLEFT | BTN_CDOWN | BTN_CRIGHT;
                     if (CVarGetInteger(CVAR_ENHANCEMENT("CUpEquip"), 0)) {
                         buttonsToCheck |= BTN_CUP;
@@ -686,10 +713,12 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                         buttonsToCheck |= BTN_DUP | BTN_DDOWN | BTN_DLEFT | BTN_DRIGHT;
                     }
                     if (CHECK_BTN_ANY(input->press.button, buttonsToCheck)) {
-                        if (CHECK_AGE_REQ_SLOT(cursorSlot) && (cursorItem != ITEM_SOLD_OUT) &&
+                        if (((cursorSlot == SLOT_TRADE_ADULT && Loach_ShowBonus()) || CHECK_AGE_REQ_SLOT(cursorSlot)) && (cursorItem != ITEM_SOLD_OUT) &&
                             (cursorItem != ITEM_NONE)) {
-                            if (GameInteractor_Should(VB_EQUIP_ITEM_TO_C_BUTTON, true, play, cursorSlot, cursorItem)) {
-                                KaleidoScope_SetupItemEquip(play, cursorItem, cursorSlot,
+                            const int logical = cursorSlot == SLOT_TRADE_ADULT && Loach_ShowBonus()
+                                                    ? LOACH_BONUS_SLOT : cursorSlot;
+                            if (GameInteractor_Should(VB_EQUIP_ITEM_TO_C_BUTTON, true, play, logical, cursorItem)) {
+                                KaleidoScope_SetupItemEquip(play, cursorItem, logical,
                                                             pauseCtx->itemVtx[index].v.ob[0] * 10,
                                                             pauseCtx->itemVtx[index].v.ob[1] * 10);
                             }
@@ -740,9 +769,9 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
     for (i = j = 0; i < 24; i++, j += 4) {
         gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx->alpha);
 
-        if (gSaveContext.inventory.items[i] != ITEM_NONE) {
+        if (Inventory_CellItem(i) != ITEM_NONE) {
             if ((pauseCtx->unk_1E4 == 0) && (pauseCtx->pageIndex == PAUSE_ITEM) && (pauseCtx->cursorSpecialPos == 0)) {
-                if (CHECK_AGE_REQ_SLOT(i)) {
+                if ((i == SLOT_TRADE_ADULT && Loach_ShowBonus()) || CHECK_AGE_REQ_SLOT(i)) {
                     if ((sEquipState == 2) && (i == 3)) {
                         gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, magicArrowEffectsR[pauseCtx->equipTargetItem - 0xBF],
                                         magicArrowEffectsG[pauseCtx->equipTargetItem - 0xBF],
@@ -776,7 +805,7 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
             }
 
             gSPVertex(POLY_OPA_DISP++, &pauseCtx->itemVtx[j + 0], 4, 0);
-            int itemId = gSaveContext.inventory.items[i];
+            int itemId = Inventory_CellItem(i);
             bool not_acquired = !CHECK_AGE_REQ_ITEM(itemId);
             if (not_acquired) {
                 gDPSetGrayscaleColor(POLY_OPA_DISP++, 109, 109, 109, 255);
@@ -799,8 +828,8 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
 
     for (i = 0; i < (gBetterAmmoRendering ? 24 : 15); i++) {
         if ((gBetterAmmoRendering ? ItemInSlotUsesAmmo(i) : gAmmoItems[i] != ITEM_NONE) &&
-            (gSaveContext.inventory.items[i] != ITEM_NONE)) {
-            KaleidoScope_DrawAmmoCount(pauseCtx, play->state.gfxCtx, gSaveContext.inventory.items[i], i);
+            (Inventory_CellItem(i) != ITEM_NONE)) {
+            KaleidoScope_DrawAmmoCount(pauseCtx, play->state.gfxCtx, Inventory_CellItem(i), i);
         }
     }
 

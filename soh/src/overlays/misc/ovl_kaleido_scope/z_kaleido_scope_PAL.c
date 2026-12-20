@@ -1150,6 +1150,36 @@ void KaleidoScope_ProcessPlayerPreRender(void) {
     PreRender_Destroy(&sPlayerPreRender);
 }
 
+#ifdef MO_LH5
+#include "soh/Enhancements/ExtraModes/FishHooks.h"
+extern const char* fontTbl[140];
+extern f32 sFontWidths[144];
+
+// Use the native name quad's transform, shading and texture coordinates for each message glyph.
+static Gfx* Fish_DrawPauseName(GraphicsContext* ctx, Gfx* gfx, const Vtx* panel, const char* name) {
+    s16 width = 0;
+    const char* p;
+    for (p = name; *p; ++p) width += (s16)sFontWidths[*p - ' '];
+    s16 x = panel[0].v.ob[0] + (128 - width) / 2;
+    for (p = name; *p; ++p) {
+        int glyph = *p - ' ';
+        if (glyph) {
+            Vtx* v = Graph_Alloc(ctx, 4 * sizeof(Vtx));
+            memcpy(v, panel, 4 * sizeof(Vtx));
+            v[0].v.ob[0] = v[2].v.ob[0] = x;
+            v[1].v.ob[0] = v[3].v.ob[0] = x + 16;
+            v[1].v.tc[0] = v[3].v.tc[0] = 16 << 5;
+            gSPVertex(gfx++, v, 4, 0);
+            gDPLoadTextureBlock_4b(gfx++, fontTbl[glyph], G_IM_FMT_I, 16, 16, 0, G_TX_CLAMP, G_TX_CLAMP,
+                                   G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+            gSP1Quadrangle(gfx++, 0, 2, 3, 1, 0);
+        }
+        x += (s16)sFontWidths[glyph];
+    }
+    return gfx;
+}
+#endif
+
 Gfx* KaleidoScope_QuadTextureIA4(Gfx* gfx, void* texture, s16 width, s16 height, u16 point) {
     gDPLoadTextureBlock_4b(gfx++, texture, G_IM_FMT_IA, width, height, 0, G_TX_NOMIRROR | G_TX_WRAP,
                            G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
@@ -2157,10 +2187,20 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
                 gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, 255);
             }
 
-            POLY_OPA_DISP = KaleidoScope_QuadTextureIA4(POLY_OPA_DISP, pauseCtx->nameSegment, 128, 16, 0);
+#ifdef MO_LH5
+            const char* fishName = pauseCtx->pageIndex == PAUSE_ITEM && gSaveContext.language == LANGUAGE_ENG
+                                       ? Fish_PauseName(pauseCtx->cursorSlot[PAUSE_ITEM], pauseCtx->namedItem)
+                                       : NULL;
+            if (fishName != NULL) {
+                POLY_OPA_DISP = Fish_DrawPauseName(play->state.gfxCtx, POLY_OPA_DISP, &pauseCtx->infoPanelVtx[16], fishName);
+            } else
+#endif
+            {
+                POLY_OPA_DISP = KaleidoScope_QuadTextureIA4(POLY_OPA_DISP, pauseCtx->nameSegment, 128, 16, 0);
+            }
         }
 
-        if (!MoFraudProtectionEnabled() && pauseCtx->pageIndex == PAUSE_MAP &&
+        if (!MoDeveloperToolsBlocked() && pauseCtx->pageIndex == PAUSE_MAP &&
             CVarGetInteger(CVAR_DEVELOPER_TOOLS("SkulltulaDebugEnabled"), 0) != 0) {
             if (YREG(7) != 0) {
                 osSyncPrintf(VT_FGCOL(YELLOW));
@@ -2265,7 +2305,7 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
                 (CVarGetInteger(CVAR_ENHANCEMENT("PauseAnyCursor"), 0) == PAUSE_ANY_CURSOR_RANDO_ONLY && IS_RANDO) ||
                 (CVarGetInteger(CVAR_ENHANCEMENT("PauseAnyCursor"), 0) == PAUSE_ANY_CURSOR_ALWAYS_ON);
             if (!pauseCtx->pageIndex &&
-                (!pauseAnyCursor || (gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]] !=
+                (!pauseAnyCursor || (Inventory_CellItem(pauseCtx->cursorPoint[PAUSE_ITEM]) !=
                                      ITEM_NONE))) { // pageIndex == PAUSE_ITEM
                 pauseCtx->infoPanelVtx[16].v.ob[0] = pauseCtx->infoPanelVtx[18].v.ob[0] = WREG(49 + languageOffset);
 
@@ -2422,7 +2462,7 @@ void KaleidoScope_UpdateNamePanel(PlayState* play) {
             ((pauseCtx->pageIndex == PAUSE_EQUIP && pauseCtx->cursorX[PAUSE_EQUIP] != 0 &&
               !CHECK_OWNED_EQUIP(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP] - 1)) ||
              (pauseCtx->pageIndex == PAUSE_ITEM &&
-              gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]] == ITEM_NONE))) {
+              Inventory_CellItem(pauseCtx->cursorPoint[PAUSE_ITEM]) == ITEM_NONE))) {
             pauseCtx->namedItem = PAUSE_ITEM_NONE;
         }
 
@@ -3113,7 +3153,7 @@ void KaleidoScope_InitVertices(PlayState* play, GraphicsContext* gfxCtx) {
 
     for (phi_t3 = 1; phi_t3 < ARRAY_COUNT(gSaveContext.equips.buttonItems); phi_t3++, phi_t2 += 4) {
         if (KaleidoScope_IsItemOutlineSlotActive(phi_t3 - 1)) {
-            phi_t4 = gSaveContext.equips.cButtonSlots[phi_t3 - 1] * 4;
+            phi_t4 = Inventory_OutlineCell(gSaveContext.equips.cButtonSlots[phi_t3 - 1]) * 4;
 
             pauseCtx->itemVtx[phi_t2 + 0].v.ob[0] = pauseCtx->itemVtx[phi_t2 + 2].v.ob[0] =
                 pauseCtx->itemVtx[phi_t4].v.ob[0] - 2;
@@ -3482,7 +3522,7 @@ void KaleidoScope_Draw(PlayState* play) {
     // gSPSegment(POLY_OPA_DISP++, 0x0C, pauseCtx->iconItemAltSegment);
     // gSPSegment(POLY_OPA_DISP++, 0x0D, pauseCtx->iconItemLangSegment);
 
-    if (MoFraudProtectionEnabled()) {
+    if (MoDeveloperToolsBlocked()) {
         pauseCtx->debugState = 0;
     }
 

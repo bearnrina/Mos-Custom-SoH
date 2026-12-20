@@ -1785,7 +1785,7 @@ void DebugConsole_Init(void) {
         entry.Handler = [handler = std::move(entry.Handler)](auto console, auto args, std::string* output) {
             if (MoFraudProtectionEnabled()) {
                 if (output) {
-                    *output = "Unavailable while Fraud Protection is enabled.";
+                    *output = "Unavailable during Shuffle Mode gameplay.";
                 }
                 return 1;
             }

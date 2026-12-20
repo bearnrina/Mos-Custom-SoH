@@ -1,4 +1,5 @@
 #include "soh/Enhancements/ExtraModes/Gregforce.h"
+#include "soh/Enhancements/ExtraModes/LoachDiagnostic.h"
 #include "soh/Enhancements/MoDebugMode.h"
 #include "global.h"
 #include "vt.h"
@@ -356,6 +357,9 @@ u8 CheckBridgeRewardCount() {
 }
 
 void Play_Init(GameState* thisx) {
+#ifdef MO_LH2
+    Loach_Reset();
+#endif
     Gregforce_Reset();
     ((PlayState*)thisx)->interfaceCtx.shopRupeesRemaining = 0;
     PlayState* play = (PlayState*)thisx;
@@ -1175,6 +1179,9 @@ void Play_Update(PlayState* play) {
                         Actor_UpdateAll(play, &play->actorCtx);
                         Gregforce_Update(play);
                         Gregforce_UpdateFragments(play);
+#ifdef MO_LH2
+                        Loach_Tick(play);
+#endif
                     }
 
                     PLAY_LOG(3643);

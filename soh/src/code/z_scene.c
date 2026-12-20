@@ -1,4 +1,7 @@
 #include "global.h"
+#ifdef MO_LH5
+#include "soh/Enhancements/ExtraModes/LoachPond.h"
+#endif
 #include "vt.h"
 #include "soh/ActorDB.h"
 #include "soh/Enhancements/ExtraModes/Gregforce.h"
@@ -364,6 +367,13 @@ void Scene_CommandTimeSettings(PlayState* play, SceneCmd* cmd) {
             ((cmd->timeSettings.hour + (cmd->timeSettings.min / 60.0f)) * 60.0f) / ((f32)(24 * 60) / 0x10000);
     }
 
+#ifdef MO_LH5
+    const int pondLocked = Loach_PondLocked(play);
+    if (pondLocked) {
+        play->envCtx.timeIncrement = 0;
+        gSaveContext.skyboxTime = gSaveContext.dayTime;
+    } else
+#endif
     if (cmd->timeSettings.unk_06 != 0xFF) {
         play->envCtx.timeIncrement = cmd->timeSettings.unk_06;
     } else {
@@ -378,6 +388,10 @@ void Scene_CommandTimeSettings(PlayState* play, SceneCmd* cmd) {
     play->envCtx.sunPos.y = (Math_CosS(((void)0, gSaveContext.dayTime) - 0x8000) * 120.0f) * 25.0f;
     play->envCtx.sunPos.z = (Math_CosS(((void)0, gSaveContext.dayTime) - 0x8000) * 20.0f) * 25.0f;
 
+#ifdef MO_LH5
+    // Preserve the pond's actual entry lighting instead of snapping to a fixed-room sky preset.
+    if (pondLocked) return;
+#endif
     if (((play->envCtx.timeIncrement == 0) && (gSaveContext.cutsceneIndex < 0xFFF0)) ||
         (gSaveContext.entranceIndex == ENTR_LAKE_HYLIA_WARP_PAD)) {
         gSaveContext.skyboxTime = ((void)0, gSaveContext.dayTime);

@@ -80,9 +80,16 @@ bool InsuranceWorldItemCanGrant(u16 raw, u16 item) {
     }
 }
 
-bool InsuranceSupportsReplacement(const ProgressionInsuranceEvent& purchase) {
+// Historical saves have no diving placement. Use the frozen pool during replay,
+// including when validating a different slot from the currently loaded game.
+u16 InsuranceFixedCheck(const LocalWorldShuffleSaveData& world, u16 fixed) {
+    if (fixed == RC_ZD_DIVING_MINIGAME && InsuranceFindPlacement(world, fixed)) return RC_UNKNOWN_CHECK;
+    return fixed;
+}
+
+bool InsuranceSupportsReplacement(const LocalWorldShuffleSaveData& world, const ProgressionInsuranceEvent& purchase) {
     const auto& step = insuranceSteps[purchase.stepId];
-    if (step.fixedCheck != RC_UNKNOWN_CHECK) return purchase.checkId == step.fixedCheck;
+    if (InsuranceFixedCheck(world, step.fixedCheck) != RC_UNKNOWN_CHECK) return purchase.checkId == step.fixedCheck;
     if (purchase.checkId >= RC_MAX) return false;
     const auto check = static_cast<RandomizerCheck>(purchase.checkId);
     const auto actor = Rando::StaticData::GetLocation(check)->GetActorID();
@@ -94,13 +101,13 @@ bool InsuranceSourceMatches(const LocalWorldShuffleSaveData& world, const Progre
                             const ProgressionInsuranceEvent& event, bool divingRewardClaimed) {
     const auto& step = insuranceSteps[event.stepId];
     const bool purchase = event.kind == PROGRESSION_INSURANCE_SHOP;
-    if (purchase && !InsuranceSupportsReplacement(event)) return false;
-    if (purchase && step.fixedCheck != RC_UNKNOWN_CHECK) return event.checkId == step.fixedCheck;
+    if (purchase && !InsuranceSupportsReplacement(world, event)) return false;
+    if (purchase && InsuranceFixedCheck(world, step.fixedCheck) != RC_UNKNOWN_CHECK) return event.checkId == step.fixedCheck;
     u16 raw;
     if (event.checkId == RC_GC_DARUNIAS_JOY) {
         if (purchase || !history.daruniaRewardClaimed) return false;
         raw = RG_GORONS_BRACELET;
-    } else if (event.checkId == RC_ZD_DIVING_MINIGAME) {
+    } else if (event.checkId == RC_ZD_DIVING_MINIGAME && !InsuranceFindPlacement(world, event.checkId)) {
         if (purchase || !divingRewardClaimed) return false;
         raw = RG_SILVER_SCALE;
     } else {
@@ -184,8 +191,8 @@ u16 InsuranceReplacementV1(const SaveContext& snapshot, const ProgressionInsuran
     const auto& world = snapshot.ship.localWorldShuffle;
     const auto& config = snapshot.ship.newGameConfig;
     const auto& step = insuranceSteps[purchase.stepId];
-    const bool fixed = step.fixedCheck != RC_UNKNOWN_CHECK;
-    if (!InsuranceSupportsReplacement(purchase)) return RG_NONE;
+    const bool fixed = InsuranceFixedCheck(world, step.fixedCheck) != RC_UNKNOWN_CHECK;
+    if (!InsuranceSupportsReplacement(world, purchase)) return RG_NONE;
     if (!fixed) {
         const auto* placement = InsuranceFindPlacement(world, purchase.checkId);
         if (!placement || placement->item != step.item) return RG_NONE;
@@ -329,7 +336,7 @@ bool InsurancePrepareSale(const SaveContext& save, u8 step, ProgressionInsurance
     const auto& history = save.ship.progressionInsurance;
     if (history.eventCount >= std::size(history.events)) return false;
 
-    u16 check = rule.fixedCheck;
+    u16 check = InsuranceFixedCheck(world, rule.fixedCheck);
     const bool diving = Flags_GetEventChkInf(EVENTCHKINF_OBTAINED_SILVER_SCALE);
     if (check == RC_GC_DARUNIAS_JOY) {
         if (history.daruniaRewardClaimed) return false;
@@ -523,7 +530,7 @@ extern "C" void ProgressionInsurance_FinishWorldGrant(PlayState* play, GetItemEn
     if (check == RC_GC_DARUNIAS_JOY) {
         history.daruniaRewardClaimed = true;
         raw = RG_GORONS_BRACELET;
-    } else if (check == RC_ZD_DIVING_MINIGAME) {
+    } else if (check == RC_ZD_DIVING_MINIGAME && !InsuranceFindPlacement(world, check)) {
         Flags_SetEventChkInf(EVENTCHKINF_OBTAINED_SILVER_SCALE);
         raw = RG_SILVER_SCALE;
     } else {
@@ -531,6 +538,7 @@ extern "C" void ProgressionInsurance_FinishWorldGrant(PlayState* play, GetItemEn
             auto& placement = world.placements[i];
             if (placement.check != check) continue;
             placement.collected = true;
+            if (check == RC_ZD_DIVING_MINIGAME) Flags_SetEventChkInf(EVENTCHKINF_OBTAINED_SILVER_SCALE);
             raw = placement.item;
             const auto flags = Rando::StaticData::GetLocation(static_cast<RandomizerCheck>(check))->GetCollectionCheck();
             if (flags.scene == play->sceneNum) {

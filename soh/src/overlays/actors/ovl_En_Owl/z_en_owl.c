@@ -5,6 +5,8 @@
  */
 
 #include "z_en_owl.h"
+#include "soh/cvar_prefixes.h"
+#include <libultraship/bridge/consolevariablebridge.h>
 #include "objects/object_owl/object_owl.h"
 #include "scenes/overworld/spot06/spot06_scene.h"
 #include "scenes/overworld/spot16/spot16_scene.h"
@@ -85,7 +87,7 @@ static ColliderCylinderInit sOwlCylinderInit = {
     {
         COLTYPE_NONE,
         AT_NONE,
-        AC_ON | AC_TYPE_ENEMY,
+        AC_ON | AC_TYPE_PLAYER | AC_NO_DAMAGE,
         OC1_ON | OC1_TYPE_ALL,
         OC2_TYPE_1,
         COLSHAPE_CYLINDER,
@@ -93,7 +95,7 @@ static ColliderCylinderInit sOwlCylinderInit = {
     {
         ELEMTYPE_UNK0,
         { 0x00000000, 0x00, 0x00 },
-        { 0xFFCFFFFF, 0x00, 0x00 },
+        { DMG_SLINGSHOT | DMG_ARROW, 0x00, 0x00 },
         TOUCH_NONE,
         BUMP_ON,
         OCELEM_ON,
@@ -1080,12 +1082,39 @@ s32 func_80ACC624(EnOwl* this, PlayState* play) {
     }
 }
 
+// Only the departing takeoff and outbound flight accept shots. Ride offers and
+// scripted transport use separate actions and must not intercept projectiles.
+static void EnOwl_CheckFlyawayShot(EnOwl* this, PlayState* play) {
+    Collider* collider = &this->collider.base;
+
+    if (!(collider->acFlags & AC_ON) || (this->actionFlags & 0x80) ||
+        (this->actionFunc != func_80ACBD4C && this->actionFunc != func_80ACBC0C)) {
+        return;
+    }
+
+    if (!CVarGetInteger(CVAR_ENHANCEMENT("OwlFlyawayRupee"), 1)) {
+        collider->acFlags &= ~AC_HIT;
+        return;
+    }
+
+    if (collider->acFlags & AC_HIT) {
+        collider->acFlags &= ~AC_HIT;
+        if (Item_DropCollectible(play, &this->actor.world.pos, ITEM00_RUPEE_PURPLE) != NULL) {
+            // Keep overlap collision and the flight path intact after the first drop.
+            collider->acFlags &= ~AC_ON;
+            return;
+        }
+    }
+    CollisionCheck_SetAC(play, &play->colChkCtx, collider);
+}
+
 void EnOwl_Update(Actor* thisx, PlayState* play) {
     s32 pad;
     EnOwl* this = (EnOwl*)thisx;
     s16 phi_a1;
 
     Collider_UpdateCylinder(&this->actor, &this->collider);
+    EnOwl_CheckFlyawayShot(this, play);
     CollisionCheck_SetOC(play, &play->colChkCtx, &this->collider.base);
     Actor_UpdateBgCheckInfo(play, &this->actor, 10.0f, 10.0f, 10.0f, 5);
     this->unk_410(this);

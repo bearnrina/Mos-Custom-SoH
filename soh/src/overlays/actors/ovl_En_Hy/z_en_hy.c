@@ -5,6 +5,8 @@
  */
 
 #include "z_en_hy.h"
+#include "soh/Enhancements/ExtraModes/LoachDialogue.h"
+#include "soh/Enhancements/ExtraModes/FishHooks.h"
 #include "soh/Enhancements/randomizer/ForestSwordQuest.h"
 #include "soh/Enhancements/NewGameConfig.h"
 #include <stdio.h>
@@ -837,7 +839,7 @@ u16 EnHy_GetTextId(PlayState* play, Actor* thisx) {
     u16 textId;
 
     if ((this->actor.params & 0x7F) == ENHY_TYPE_BOJ_5 && BankHylia_IsEnabled()) {
-        player->exchangeItemId = EXCH_ITEM_NONE;
+        player->exchangeItemId = IS_LOCAL_WORLD_SHUFFLE ? EXCH_ITEM_BLUE_FIRE : EXCH_ITEM_NONE;
         return BankHylia_OpeningTextId();
     }
     textId = Text_GetFaceReaction(play, (this->actor.params & 0x7F) + 37);
@@ -989,11 +991,26 @@ u16 EnHy_GetTextId(PlayState* play, Actor* thisx) {
     }
 }
 
+int Fish_BuyerAllowed(Actor* a) {
+    return GameInteractor_Should(VB_BEGGAR_GIVE_ITEM, true, (EnHy*)a);
+}
+
 s16 EnHy_UpdateTalkState(PlayState* play, Actor* thisx) {
     EnHy* this = (EnHy*)thisx;
     s16 beggarItems[] = { ITEM_BLUE_FIRE, ITEM_FISH, ITEM_BUG, ITEM_FAIRY };
     s16 beggarRewards[] = { 150, 100, 50, 25 };
 
+    if ((this->actor.params & 0x7F) == ENHY_TYPE_BOJ_5 && Loach_Message(this->actor.textId)) {
+        int result = Fish_BuyerUpdate(play, thisx);
+        if (result == 2) {
+            Animation_ChangeByInfo(&this->skelAnime, sAnimationInfo, ENHY_ANIM_23);
+            Audio_PlayFanfare(NA_BGM_ITEM_GET | 0x900);
+        } else if (!result) {
+            Animation_ChangeByInfo(&this->skelAnime, sAnimationInfo, ENHY_ANIM_17);
+            return NPC_TALK_STATE_IDLE;
+        }
+        return NPC_TALK_STATE_TALKING;
+    }
     if ((this->actor.params & 0x7F) == ENHY_TYPE_BOJ_5 && BankHylia_IsText(this->actor.textId)) {
         return BankHylia_UpdateTalkState(this, play);
     }
@@ -1035,6 +1052,7 @@ s16 EnHy_UpdateTalkState(PlayState* play, Actor* thisx) {
                 case 0x70F1:
                 case 0x70F2:
                 case 0x70F3:
+                    if (IS_LOCAL_WORLD_SHUFFLE) break; // Only the confirmed FT2 path may consume a bottle.
                     if (GameInteractor_Should(VB_BEGGAR_GIVE_ITEM, true, this)) {
                         Rupees_ChangeBy(beggarRewards[this->actor.textId - 0x70F0]);
                     }
@@ -1167,6 +1185,13 @@ void EnHy_UpdateCollider(EnHy* this, PlayState* play) {
 void EnHy_OfferBuyBottledItem(EnHy* this, PlayState* play) {
     Player* player = GET_PLAYER(play);
 
+    if ((this->actor.params & 0x7F) == ENHY_TYPE_BOJ_5 && IS_LOCAL_WORLD_SHUFFLE) {
+        int page = Fish_BuyerStart(play, &this->actor);
+        if (page) {
+            player->actor.textId = this->actor.textId = page;
+            return;
+        }
+    }
     if ((this->actor.params & 0x7F) == ENHY_TYPE_BOJ_5 && BankHylia_IsEnabled()) {
         player->exchangeItemId = EXCH_ITEM_NONE;
         player->actor.textId = this->actor.textId;
@@ -1194,7 +1219,7 @@ void EnHy_OfferBuyBottledItem(EnHy* this, PlayState* play) {
                     this->actor.textId = 0x70F0;
                     break;
                 case EXCH_ITEM_FISH:
-                    this->actor.textId = 0x70F1;
+                    this->actor.textId = Fish_HeldQuest(player) ? 0x70EF : 0x70F1;
                     break;
                 case EXCH_ITEM_BUG:
                     this->actor.textId = 0x70F2;
@@ -1344,6 +1369,7 @@ void EnHy_Init(Actor* thisx, PlayState* play) {
 }
 
 void EnHy_Destroy(Actor* thisx, PlayState* play) {
+    Loach_EndTalk(thisx);
     EnHy* this = (EnHy*)thisx;
 
     if (sBankHyliaTransferActor == this) {

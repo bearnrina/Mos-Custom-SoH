@@ -2,6 +2,8 @@
 
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/ObjectExtension/ActorMaximumHealth.h"
+#include "soh/ObjectExtension/ObjectExtension.h"
+#include "src/overlays/actors/ovl_En_Encount1/z_en_encount1.h"
 #include "soh/ShipInit.hpp"
 #include "soh/ShipUtils.h"
 
@@ -22,10 +24,24 @@ static constexpr int32_t CVAR_ENEMY_SCALE_HEALTH_DEFAULT = 0;
 #define CVAR_ENEMY_SCALE_HEALTH_NAME CVAR_ENHANCEMENT("EnemySizeScalesHealth")
 #define CVAR_ENEMY_SCALE_HEALTH_VALUE CVarGetInteger(CVAR_ENEMY_SCALE_HEALTH_NAME, CVAR_ENEMY_SCALE_HEALTH_DEFAULT)
 
+// The spawner owns this choice, independent of the current size toggle. ObjectExtension_Free
+// removes the marker on actor deletion, including when an address is reused in another scene.
+namespace {
+struct NativeFieldEnemySize {};
+ObjectExtension::Register<NativeFieldEnemySize> registerNativeFieldEnemySize;
+bool KeepsFieldSize(const Actor* actor) {
+    return ObjectExtension::GetInstance().Get<NativeFieldEnemySize>(actor) != nullptr;
+}
+}
+
+void FieldEnemy_KeepNativeSize(Actor* actor) {
+    ObjectExtension::GetInstance().Set<NativeFieldEnemySize>(actor, NativeFieldEnemySize{});
+}
+
 // If scale > normal, start downscaling already during death fall
 void EnemyRandoSize_KeeseFallScale(void* ptr) {
     EnFirefly* enFirefly = (EnFirefly*)ptr;
-    if (enFirefly->actionFunc == EnFirefly_Fall && enFirefly->actor.scale.x > 0.005f) {
+    if (enFirefly->actionFunc == EnFirefly_Fall && enFirefly->actor.scale.x > 0.005f && !KeepsFieldSize(&enFirefly->actor)) {
         Math_StepToF(&enFirefly->actor.scale.x, 0.005f, 0.00034f);
         enFirefly->actor.scale.y = enFirefly->actor.scale.z = enFirefly->actor.scale.x;
     }
@@ -42,7 +58,8 @@ static void RandomizedEnemySizes(void* refActor) {
                          (actor->id == ACTOR_BOSS_SST && actor->params == -1);
 
     // Only apply to enemies and bosses.
-    if ((actor->category != ACTORCAT_ENEMY && actor->category != ACTORCAT_BOSS) || excludedEnemy) {
+    if ((actor->category != ACTORCAT_ENEMY && actor->category != ACTORCAT_BOSS) || excludedEnemy ||
+        KeepsFieldSize(actor)) {
         return;
     }
 

@@ -14,7 +14,7 @@ extern PlayState* gPlayState;
 #define CVAR_EASY_QPA_VALUE CVarGetInteger(CVAR_EASY_QPA_NAME, CVAR_EASY_QPA_DEFAULT)
 
 void OnGameFrameUpdateEasyQPA() {
-    if (!GameInteractor::IsSaveLoaded(true)) {
+    if (!GameInteractor::IsToolSessionLoaded(true)) {
         return;
     }
 

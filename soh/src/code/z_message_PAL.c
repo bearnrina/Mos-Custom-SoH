@@ -1,3 +1,5 @@
+#include "soh/Enhancements/ExtraModes/FishHooks.h"
+#include "soh/Enhancements/ExtraModes/LoachQuest.h"
 #include "soh/Enhancements/ExtraModes/Gregforce.h"
 #include "soh/Enhancements/MoDebugMode.h"
 #include "soh/Enhancements/randomizer/GoronKeyRingsShop.h"
@@ -187,6 +189,18 @@ void Message_CloseTextbox(PlayState* play) {
     }
 }
 
+#ifdef MO_LH5
+#include "soh/Enhancements/ExtraModes/LoachDialogue.h"
+#else
+#define Loach_Message(id) 0
+#define Loach_Continues(id) 0
+#endif
+// Bank EVENT boxes are followed by another page. Declines and farewells use ordinary END.
+static s32 Message_IsBankContinuation(u16 id) {
+    return ((id >= BANK_HYLIA_TEXT_CHILD_INTRO && id <= BANK_HYLIA_TEXT_CHILD_CLOSURE) ||
+            id == BANK_HYLIA_TEXT_GREETING || id == BANK_HYLIA_TEXT_RESULT) && NewGameConfig_BankHyliaEnabled();
+}
+
 void Message_HandleChoiceSelection(PlayState* play, u8 numChoices) {
     static s16 sAnalogStickHeld = false;
     MessageContext* msgCtx = &play->msgCtx;
@@ -219,7 +233,10 @@ void Message_HandleChoiceSelection(PlayState* play, u8 numChoices) {
     msgCtx->textPosX = R_TEXT_CHOICE_XPOS;
     msgCtx->textPosY =
         (numChoices == 1) ? R_TEXT_CHOICE_YPOS(msgCtx->choiceIndex + 1) : R_TEXT_CHOICE_YPOS(msgCtx->choiceIndex);
-    if (Gregforce_IsActive() && Gregforce_IsPromptMenu(msgCtx->textId)) {
+    if (Loach_Message(msgCtx->textId)) {
+        msgCtx->textPosY = R_TEXT_INIT_YPOS + (msgCtx->choiceIndex + (numChoices == 1 ? 2 : 0)) *
+                           12;
+    } else if (Gregforce_IsActive() && Gregforce_IsPromptMenu(msgCtx->textId)) {
         msgCtx->textPosY = R_TEXT_INIT_YPOS + (msgCtx->choiceIndex + 2) * 10;
     } else if (msgCtx->textboxEndType == TEXTBOX_ENDTYPE_4_CHOICE) {
         msgCtx->textPosY = R_TEXTBOX_Y_TARGET + 8 + msgCtx->choiceIndex * 12;
@@ -1275,7 +1292,7 @@ void Message_DrawText(PlayState* play, Gfx** gfxP) {
         switch (character) {
             case MESSAGE_NEWLINE:
                 msgCtx->textPosX = R_TEXT_INIT_XPOS;
-                if (!gregforcePromptMenu &&
+                if (!Loach_Message(msgCtx->textId) && !gregforcePromptMenu &&
                     (msgCtx->choiceNum == 1 || (msgCtx->choiceNum == 3 && !gregforceMainMenu) ||
                      (msgCtx->choiceNum == 2 && msgCtx->textPosY != R_TEXT_INIT_YPOS))) {
                     msgCtx->textPosX += 32;
@@ -1473,7 +1490,7 @@ void Message_DrawText(PlayState* play, Gfx** gfxP) {
                 }
                 break;
             case MESSAGE_FOUR_CHOICE:
-                if (!Gregforce_IsActive() || !Gregforce_IsText(msgCtx->textId)) break;
+                if (!Loach_Message(msgCtx->textId) && (!Gregforce_IsActive() || !Gregforce_IsText(msgCtx->textId))) break;
                 msgCtx->textboxEndType = TEXTBOX_ENDTYPE_4_CHOICE;
                 if (msgCtx->msgMode == MSGMODE_TEXT_DISPLAYING) {
                     msgCtx->choiceTextId = msgCtx->textId;
@@ -1486,8 +1503,10 @@ void Message_DrawText(PlayState* play, Gfx** gfxP) {
                 if (msgCtx->msgMode == MSGMODE_TEXT_DISPLAYING) {
                     msgCtx->msgMode = MSGMODE_TEXT_DONE;
                     if (msgCtx->textboxEndType == TEXTBOX_ENDTYPE_DEFAULT) {
-                        Audio_PlaySfxGeneral(NA_SE_SY_MESSAGE_END, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                             &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+                        if (!Gregforce_HasReturn(play, msgCtx->textId)) {
+                            Audio_PlaySfxGeneral(NA_SE_SY_MESSAGE_END, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                                                 &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+                        }
                         Font_LoadMessageBoxIcon(font, TEXTBOX_ICON_SQUARE);
                         if (play->csCtx.state == 0) {
                             Interface_SetDoAction(play, DO_ACTION_RETURN);
@@ -1530,8 +1549,10 @@ void Message_DrawText(PlayState* play, Gfx** gfxP) {
                     msgCtx->msgMode = MSGMODE_TEXT_DONE;
                     msgCtx->textboxEndType = TEXTBOX_ENDTYPE_EVENT;
                     Font_LoadMessageBoxIcon(font, TEXTBOX_ICON_TRIANGLE);
-                    Audio_PlaySfxGeneral(NA_SE_SY_MESSAGE_END, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                         &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+                    if (!Loach_Continues(msgCtx->textId) && !Message_IsBankContinuation(msgCtx->textId)) {
+                        Audio_PlaySfxGeneral(NA_SE_SY_MESSAGE_END, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                                             &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+                    }
                 }
                 *gfxP = gfx;
                 return;
@@ -2637,7 +2658,7 @@ void Message_Decode(PlayState* play) {
                 msgCtx->msgBufDecoded[++decodedBufPos] = font->msgBuf[++msgCtx->msgBufPos];
             } else if (temp_s2 == MESSAGE_TWO_CHOICE) {
                 msgCtx->choiceNum = 2;
-            } else if (temp_s2 == MESSAGE_FOUR_CHOICE && Gregforce_IsActive() && Gregforce_IsText(msgCtx->textId)) {
+            } else if (temp_s2 == MESSAGE_FOUR_CHOICE && (Loach_Message(msgCtx->textId) || (Gregforce_IsActive() && Gregforce_IsText(msgCtx->textId)))) {
                 msgCtx->choiceNum = 4;
             } else if (temp_s2 == MESSAGE_THREE_CHOICE) {
                 msgCtx->choiceNum = 3;
@@ -2653,7 +2674,7 @@ void Message_Decode(PlayState* play) {
 
 extern const char* msgStaticTbl[];
 
-void Message_OpenText(PlayState* play, u16 textId) {
+static void Message_OpenTextForActor(PlayState* play, u16 textId, Actor* actor) {
     lusprintf(__FILE__, __LINE__, 2, "Display Text - textId: %#x", textId);
     static s16 messageStaticIndices[] = { 0, 1, 3, 2 };
     MessageContext* msgCtx = &play->msgCtx;
@@ -2716,6 +2737,58 @@ void Message_OpenText(PlayState* play, u16 textId) {
         font->charTexBuf[0] = (TEXTBOX_TYPE_BLACK << 4) | TEXTBOX_POS_BOTTOM;
     }
 
+#ifdef MO_LH5
+    // Keep the native Fish ID, hooks and item sequence. Only this committed swing owns the buffer.
+    if (textId == 0x47 && actor && Loach_BottledSpecimen(play, actor)) {
+        static const char specimen[] = "\x13\x19" "You caught a rare\x01"
+                                       "\x05\x41" "Hylian Loach" "\x05\x40" "! Bring it\x01"
+                                       "back to the fisherman.\x01"
+                                       "Return all five for a prize!\x02";
+        memcpy(font->msgBuf, specimen, sizeof(specimen) - 1);
+        msgCtx->msgLength = font->msgLength = sizeof(specimen) - 1;
+        font->charTexBuf[0] = (TEXTBOX_TYPE_BLUE << 4) | TEXTBOX_POS_BOTTOM;
+        loadFromMessageTable = false;
+        sDisplayNextMessageAsEnglish = true;
+    }
+    if (textId == 0x47 && actor && actor == &GET_PLAYER(play)->actor && loadFromMessageTable &&
+        Fish_HeldRare(GET_PLAYER(play))) {
+        static const char rare[] = "\x13\x19" "You caught a rare fish!\x01" "It weighs 20 pounds!\x04"
+                                   "The fisherman might be\x01" "interested in it.\x01"
+                                   "Use it with \x05\x42" "\xA2" "\x05\x40" ".\x02";
+        memcpy(font->msgBuf, rare, sizeof(rare) - 1);
+        msgCtx->msgLength = font->msgLength = sizeof(rare) - 1;
+        font->charTexBuf[0] = (TEXTBOX_TYPE_BLUE << 4) | TEXTBOX_POS_BOTTOM;
+        loadFromMessageTable = false;
+        sDisplayNextMessageAsEnglish = true;
+    }
+    if (textId == 0x47 && actor && loadFromMessageTable && gSaveContext.language == LANGUAGE_ENG) {
+        int weight = Fish_WeightMessage(play, actor);
+        if (weight) {
+            int size = snprintf((char*)font->msgBuf, sizeof(font->msgBuf),
+                                "\x13\x19" "You caught a Fish!\x01" "It weighs %d pound%s!\x01"
+                                "Use it with \x05\x42" "\xA2" "\x05\x40" ".\x02",
+                                weight, weight == 1 ? "" : "s");
+            msgCtx->msgLength = font->msgLength = size;
+            font->charTexBuf[0] = (TEXTBOX_TYPE_BLUE << 4) | TEXTBOX_POS_BOTTOM;
+            loadFromMessageTable = false;
+        }
+    }
+    if (textId == LOACH_REWARD_TEXT && actor == &GET_PLAYER(play)->actor && Loach_BonusItem() != ITEM_NONE) {
+        static const char reward[] = "\x13\x14" "You got an \x05\x41" "Empty Bottle" "\x05\x40" "!\x01"
+                                     "You can now carry a\x01" "fifth bottle!\x02";
+        memcpy(font->msgBuf, reward, sizeof(reward) - 1);
+        msgCtx->msgLength = font->msgLength = sizeof(reward) - 1;
+        font->charTexBuf[0] = (TEXTBOX_TYPE_BLUE << 4) | TEXTBOX_POS_BOTTOM;
+        loadFromMessageTable = false;
+        sDisplayNextMessageAsEnglish = true;
+    }
+    if (Loach_Message(textId)) {
+        loadFromMessageTable = false;
+        sDisplayNextMessageAsEnglish = true;
+        msgCtx->msgLength = font->msgLength = Loach_WritePage(font->msgBuf, sizeof(font->msgBuf));
+        font->charTexBuf[0] = (TEXTBOX_TYPE_BLACK << 4) | TEXTBOX_POS_BOTTOM;
+    }
+#endif
     // Supply bank text through the same custom-message path used by hooks.
     size_t bankMessageLength = BankHylia_GetMessage(textId, font->msgBuf, sizeof(font->msgBuf));
     if (bankMessageLength != 0) {
@@ -2883,6 +2956,10 @@ void Message_OpenText(PlayState* play, u16 textId) {
     msgCtx->msgBufPos = msgCtx->unk_E3D0 = msgCtx->textDrawPos = 0;
 }
 
+void Message_OpenText(PlayState* play, u16 textId) {
+    Message_OpenTextForActor(play, textId, NULL);
+}
+
 void Message_StartTextbox(PlayState* play, u16 textId, Actor* actor) {
     MessageContext* msgCtx = &play->msgCtx;
 
@@ -2893,7 +2970,7 @@ void Message_StartTextbox(PlayState* play, u16 textId, Actor* actor) {
 
     msgCtx->ocarinaAction = 0xFFFF;
     Gregforce_BeginTalk(play, textId, actor);
-    Message_OpenText(play, textId);
+    Message_OpenTextForActor(play, textId, actor);
     msgCtx->talkActor = actor;
     msgCtx->msgMode = MSGMODE_TEXT_START;
     msgCtx->stateTimer = 0;
@@ -4368,6 +4445,82 @@ static void Message_DrawGregforceCredits(PlayState* play, Gfx** p) {
     *p = gfx;
 }
 
+#ifdef MO_LH5
+#include "textures/title_static/title_static.h"
+extern int Fish_NameGrid(PlayState* play, char* preview, int* selected, int* invalid);
+
+static void Fish_GridRect(Gfx** p, int x, int y, int w, int h, Color_RGBA8 c) {
+    Gfx* g = *p;
+    gDPPipeSync(g++);
+    gDPSetCombineMode(g++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
+    gDPSetPrimColor(g++, 0, 0, c.r, c.g, c.b, c.a);
+    gDPFillRectangle(g++, x, y, x + w, y + h);
+    *p = g;
+}
+
+static void Fish_GridTexture(Gfx** p, const void* texture, int x, int y, int width, int height, int highlight) {
+    Gfx* g = *p;
+    gDPPipeSync(g++);
+    gDPSetCombineMode(g++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
+    gDPSetPrimColor(g++, 0, 0, highlight ? 70 : 180, highlight ? 245 : 211, 255, 255);
+    if (highlight) {
+        gDPLoadTextureBlock(g++, texture, G_IM_FMT_I, G_IM_SIZ_8b, width, height, 0, G_TX_CLAMP, G_TX_CLAMP, 0, 0, 0, 0);
+    } else {
+        gDPLoadTextureBlock(g++, texture, G_IM_FMT_IA, G_IM_SIZ_16b, width, height, 0, G_TX_CLAMP, G_TX_CLAMP, 0, 0, 0, 0);
+    }
+    gSPTextureRectangle(g++, x << 2, y << 2, (x + width) << 2, (y + height) << 2, G_TX_RENDERTILE, 0, 0, 1024, 1024);
+    *p = g;
+}
+
+static void Fish_GridText(Gfx** p, const char* text, int x, int y, float scale, Color_RGBA8 color) {
+    Gfx* g = *p;
+    gDPPipeSync(g++);
+    gDPSetCombineLERP(g++, 0, 0, 0, PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0, 0, 0, 0, PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0);
+    for (; *text; ++text) {
+        int glyph = *text - ' ';
+        if (glyph > 0 && glyph < 95) Message_DrawGlyph((void*)fontTbl[glyph], &g, x, y, scale, 1, true, color);
+        if (glyph >= 0 && glyph < 95) x += (int)(sFontWidths[glyph] * scale);
+    }
+    *p = g;
+}
+
+static void Fish_DrawNameGrid(PlayState* play, Gfx** p) {
+    static const char keys[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz1234567890.- ";
+    char preview[9], letter[2] = { 0, 0 };
+    int key, invalid;
+    Color_RGBA8 rim = { 111, 167, 221, 255 }, panel = { 16, 30, 71, 255 }, inset = { 8, 17, 43, 255 };
+    Color_RGBA8 white = { 245, 248, 255, 255 }, gold = { 255, 221, 105, 255 }, ice = { 124, 238, 255, 255 };
+    if (!Fish_NameGrid(play, preview, &key, &invalid)) return;
+    Gfx_SetupDL_39Ptr(p);
+    Fish_GridRect(p, 22, 21, 276, 198, rim);
+    Fish_GridRect(p, 24, 23, 272, 194, panel);
+    Fish_GridRect(p, 33, 61, 254, 102, inset);
+    Fish_GridText(p, "Name", 66, 35, 1.0f, gold);
+    Fish_GridTexture(p, gFileSelNameBoxTex, 122, 35, 108, 16, 0);
+    int length = (int)strlen(preview);
+    for (int i = 0; i < length; ++i) {
+        letter[0] = preview[i];
+        Fish_GridText(p, letter, 126 + 13 * i, 35, 0.9f, white);
+    }
+    if (length < 8) Fish_GridRect(p, 126 + length * 13, 49, 10, 2, ice);
+    if (key < 65) Fish_GridTexture(p, gFileSelCharHighlightTex, 34 + key % 13 * 19, 62 + key / 13 * 19, 24, 24, 1);
+    for (int i = 0; i < 65; ++i) {
+        int x = 46 + i % 13 * 19, y = 66 + i / 13 * 19;
+        if (i == 62) continue; // period is outside the approved save alphabet
+        letter[0] = i == 64 ? '_' : keys[i];
+        Fish_GridText(p, letter, x - (int)(sFontWidths[letter[0] - ' '] * 0.45f), y, 0.9f, i == key ? gold : white);
+    }
+    if (key == 65) Fish_GridTexture(p, gFileSelSmallButtonHighlightTex, 178, 165, 40, 24, 1);
+    if (key == 66) Fish_GridTexture(p, gFileSelMediumButtonHighlightTex, 222, 165, 56, 24, 1);
+    Fish_GridTexture(p, gFileSelBackspaceButtonTex, 184, 169, 28, 16, 0);
+    Fish_GridTexture(p, gFileSelENDButtonENGTex, 228, 169, 44, 16, 0);
+    Fish_GridText(p, key == 64 ? "Space" : "Name your fish", 43, 170, 0.8f, ice);
+    Fish_GridText(p, invalid ? "Check spaces and include a letter or digit." :
+                     length ? "A  Select      B  Backspace      START  End" : "A  Select      B  Keep default      START  End",
+                  43, 195, 0.63f, invalid ? gold : white);
+}
+#endif
+
 void Message_Draw(PlayState* play) {
     Gfx* plusOne;
     Gfx* polyOpaP;
@@ -4391,6 +4544,9 @@ void Message_Draw(PlayState* play) {
     }
     Message_DrawMain(play, &plusOne);
     Message_DrawGregforceCredits(play, &plusOne);
+#ifdef MO_LH5
+    Fish_DrawNameGrid(play, &plusOne);
+#endif
     gSPEndDisplayList(plusOne++);
     Graph_BranchDlist(polyOpaP, plusOne);
     POLY_OPA_DISP = plusOne;
@@ -4629,7 +4785,7 @@ void Message_Update(PlayState* play) {
                         osSyncPrintf("OCARINA_MODE=%d\n", play->msgCtx.ocarinaMode);
                     }
                 } else if (Message_ShouldAdvanceSilent(play)) {
-                    if (Gregforce_AdvanceMenu(play)) break;
+                    if (Loach_Message(msgCtx->textId) || Gregforce_AdvanceMenu(play)) break;
                     osSyncPrintf("select=%d\n", msgCtx->textboxEndType);
                     if (msgCtx->textboxEndType == TEXTBOX_ENDTYPE_HAS_NEXT) {
                         Audio_PlaySfxGeneral(NA_SE_SY_MESSAGE_PASS, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,

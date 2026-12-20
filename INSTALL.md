@@ -1,13 +1,13 @@
 # Installation and upgrades · Windows x64
 
-Mo's Custom Ship of Harkinian v0.4.0 Beta
+Mo's Custom SoH v0.5.0 Beta — Local Shuffle Edition
 
 Use 64-bit Windows with an up-to-date graphics driver and a writable local folder. This package has no ROM extractor assets. You need compatible game archives from your own supported copy of Ocarina of Time.
 
 ## Start in a new folder
 
-1. Locate the Windows x64 binary ZIP and its matching checksum.
-2. Compare the ZIP’s SHA-256 with the release checksum. In PowerShell, run `Get-FileHash -Algorithm SHA256 .\Mos-Custom-SoH-v0.4.0-Beta-Windows-x64.zip` in the download folder.
+1. Download the Windows x64 binary ZIP and its matching checksum.
+2. Compare the ZIP’s SHA-256 with the release checksum. In PowerShell, run `Get-FileHash -Algorithm SHA256 .\Mos-Custom-SoH-v0.5.0-Beta-Windows-x64.zip` in the download folder.
 3. Extract the entire ZIP into a new folder you can write to, outside Temp, OneDrive and protected installation folders. Do not run from inside the ZIP. Keep soh.exe and soh.o2r from the same release.
 4. Follow one of the game-data routes below. All game data must come from your own legally obtained compatible copy.
 
@@ -20,6 +20,14 @@ Copy oot.o2r for Original or oot-mq.o2r for Master Quest next to soh.exe. Supply
 Check your own dump against the [supported hash list](https://github.com/HarbourMasters/Shipwright/blob/develop/docs/supportedHashes.json) for the corresponding extractor version. Verify compatibility with the selected release. Use a legitimate compatible Ship of Harkinian distribution with its complete matching extraction assets. Start its extractor in a separate writable folder and follow the prompts for your supported dump. Repeat for the other layout if needed. Copy the resulting compatible game archives using the instructions above.
 
 Keep game data private. An empty assets directory cannot extract a ROM.
+
+## First launch
+
+1. Run `soh.exe`. Allow the first startup to finish. If you see **Extractor assets not found**, close the game and check your game archives. This download omits the extractor. Use the separate extraction instructions above.
+2. Press Escape to open Settings. Check Controls, map your keyboard or controller and test the sticks. Choose a graphics backend and resolution supported by your display. Check audio output before starting.
+3. Under Settings → Presets, review the checked sections and choose Apply for the [preset](FEATURES.md) you want. You can keep the defaults.
+4. Select an empty slot. Choose Normal for a standard adventure or Shuffle Mode to choose options and generate a seed. Check the layout, review the result, accept it and finish naming the file. Let saving finish before closing.
+5. Reopen the game and check that the file and preferences are still there. Returning players can now follow [Upgrade](UPGRADE.md).
 
 ## Optional mods and fanfare
 

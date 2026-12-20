@@ -1,7 +1,11 @@
 #pragma once
 
 #include "z64save.h"
+#include "Enhancements/ExtraModes/LoachQuest.h"
 
+#ifdef __cplusplus
+namespace OrdinaryFish { struct Snapshot; }
+#endif
 #define SECTION_PARENT_NONE -1
 typedef struct {
     u8 valid;
@@ -89,6 +93,7 @@ class SaveManager {
     void Init();
     void InitFile(bool isDebug);
     void SaveFile(int fileNum);
+    bool SaveHuntProgress(int fileNum);
     void SaveSection(int fileNum, int sectionID, bool threaded);
     int GetSaveSectionID(std::string& name);
     void SaveGlobal();
@@ -172,8 +177,9 @@ class SaveManager {
     void ConvertFromUnversioned();
     void CreateDefaultGlobal();
 
+    bool RequestSection(int fileNum, int sectionID, bool threaded);
     bool SaveFileThreaded(int fileNum, const SaveContext& saveContext, int sectionID, uint64_t generation,
-                          bool createOnly = false, std::string* error = nullptr);
+                          LoachQuest::State hunt, const OrdinaryFish::Snapshot& fish, bool createOnly = false, std::string* error = nullptr);
 
     void InitMeta(int slotNum);
     void StartupCheckAndInitMeta(int slotNum);

@@ -402,6 +402,7 @@ typedef struct {
     u32 skulltulaSeed; // Only stored when neither item nor enemy shuffle owns the seed.
     u8 skulltulaRulesVersion; // Zero is Off.
     u8 skulltulaMasterQuest; // Explicit layout for a Skulltula-only seed.
+    u8 loachEnabled; // Uses existing alignment space, frozen in the reviewed configuration.
     u32 worldSeed; // Only stored when World Shuffle owns the seed.
     u8 worldShuffle;
     u8 worldRulesVersion;

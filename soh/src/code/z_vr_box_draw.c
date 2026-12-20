@@ -2,6 +2,8 @@
 
 #include "soh/frame_interpolation.h"
 
+extern PlayState* gPlayState;
+u8 Environment_WitchingSky(PlayState* play);
 Mtx* sSkyboxDrawMatrix;
 
 Mtx* SkyboxDraw_UpdateMatrix(SkyboxContext* skyboxCtx, f32 x, f32 y, f32 z) {
@@ -25,7 +27,16 @@ void SkyboxDraw_Draw(SkyboxContext* skyboxCtx, GraphicsContext* gfxCtx, s16 skyb
     gSPSegment(POLY_OPA_DISP++, 0x8, skyboxCtx->staticSegments[1]);
     gSPSegment(POLY_OPA_DISP++, 0x9, skyboxCtx->palettes);*/
 
-    gDPSetPrimColor(POLY_OPA_DISP++, 0x00, 0x00, 0, 0, 0, blend);
+    // Preserve setup 40's texture crossfade and alpha. Scale only the second cycle RGB.
+    const u8 sky = skyboxId == SKYBOX_NORMAL_SKY && gPlayState && skyboxCtx == &gPlayState->skyboxCtx
+                       ? Environment_WitchingSky(gPlayState) : 255;
+    if (sky < 255) {
+        gDPSetCombineLERP(POLY_OPA_DISP++, TEXEL1, TEXEL0, PRIMITIVE_ALPHA, TEXEL0, TEXEL1, TEXEL0, PRIMITIVE,
+                          TEXEL0, COMBINED, 0, PRIMITIVE, 0, 0, 0, 0, COMBINED);
+        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, sky, sky, sky, blend);
+    } else {
+        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 0, 0, 0, blend);
+    }
     gSPTexture(POLY_OPA_DISP++, 0x8000, 0x8000, 0, G_TX_RENDERTILE, G_ON);
 
     sSkyboxDrawMatrix = Graph_Alloc(gfxCtx, sizeof(Mtx));
@@ -92,6 +103,11 @@ void SkyboxDraw_Draw(SkyboxContext* skyboxCtx, GraphicsContext* gfxCtx, s16 skyb
     }
 
     gDPPipeSync(POLY_OPA_DISP++);
+    if (sky < 255) {
+        gDPSetCombineLERP(POLY_OPA_DISP++, TEXEL1, TEXEL0, PRIMITIVE_ALPHA, TEXEL0, TEXEL1, TEXEL0, PRIMITIVE,
+                          TEXEL0, 0, 0, 0, COMBINED, 0, 0, 0, COMBINED);
+        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 0, 0, 0, blend);
+    }
     // gsSPShaderTest2(POLY_OPA_DISP++);
 
     FrameInterpolation_RecordCloseChild();

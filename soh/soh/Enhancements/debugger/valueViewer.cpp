@@ -145,7 +145,7 @@ extern "C" void ValueViewer_Draw(GfxPrint* printer) {
 }
 
 extern "C" void ValueViewer_SetupDraw() {
-    if (MoFraudProtectionEnabled()) {
+    if (MoDeveloperToolsBlocked()) {
         return;
     }
     OPEN_DISPS(gGameState->gfxCtx);

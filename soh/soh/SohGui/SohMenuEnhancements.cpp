@@ -493,16 +493,24 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(moPath, "Lose Consumables on Death", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("LoseConsumableItemsOnDeath"))
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Lose all Deku Sticks, Deku Nuts, and Magic Beans, and empty every owned bottle when reaching Game Over. "
-            "This includes half milk and Ruto's Letter. Bottles and capacity upgrades are kept. "
+            "Lose Deku Sticks, Deku Nuts and ordinary bottle contents, including half milk, at Game Over. "
+            "Keep Magic Beans, Ruto's Letter, Big Poes, protected fish, bottles and capacity upgrades. "
             "Fairy revivals do not trigger this penalty."));
 
     moPath.column = SECTION_COLUMN_2;
     AddWidget(moPath, "World Options", WIDGET_SEPARATOR_TEXT);
+    AddWidget(moPath, "Witching Hour Darkness", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("WitchingHourDarkness"))
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip("Darkens outdoor areas around midnight."));
     AddWidget(moPath, "Stone of Gossip", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("StoneOfAgonyGossipStones"))
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Read Gossip Stone hints while carrying the Stone of Agony."));
+    AddWidget(moPath, "Owl Flyaway Rupee", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("OwlFlyawayRupee"))
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Hit Kaepora Gaebora with a slingshot pellet or arrow as he flies away to make him drop a purple rupee. "
+            "Only one rupee drops per departure."));
     AddWidget(moPath, "Breakable Arrow Signs", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("BreakableArrowSigns"))
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
@@ -2659,8 +2667,9 @@ void RegisterRelocatedExtraModeWidgets(SohMenu& menu) {
             "Prevents the speed modifier from changing jump speed and distance."));
     menu.AddWidget(path, "Multiplier:", WIDGET_CVAR_SLIDER_FLOAT)
         .CVar(CVAR_CHEAT("SpeedModifier.Value"))
-        .Options(FloatSliderOptions().IsPercentage().Min(0.01f).Max(5.0f).DefaultValue(1.0f).ShowButtons(true).Format(
-            "%.0f%%").Tooltip("Scales running, swimming, climbing, block pushing, and crawling. Can also affect jumps."));
+        .Options(FloatSliderOptions().IsPercentage().Min(0.01f).Max(5.0f).DefaultValue(MO_SPEED_MODIFIER_DEFAULT)
+                     .ShowButtons(true).Format("%.0f%%")
+                     .Tooltip("Scales running, climbing, block pushing and crawling. Can affect jumps. Swimming is separate."));
     menu.AddWidget(path, "Button Combination:", WIDGET_CVAR_BTN_SELECTOR)
         .CVar(CVAR_CHEAT("SpeedModifier.Btn"))
         .Options(

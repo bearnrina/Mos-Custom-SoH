@@ -10,6 +10,7 @@ GameInteractor functions can be called directly.
 */
 
 #include "GameInteractor.h"
+#include "soh/Enhancements/MoDebugMode.h"
 
 extern "C" {
 #include "variables.h"
@@ -47,6 +48,16 @@ bool GameInteractor::IsSaveLoaded(bool allowDbgSave) {
 
     // Valid save file or debug save
     return (gSaveContext.fileNum >= 0 && gSaveContext.fileNum <= 2) || (allowDbgSave && gSaveContext.fileNum == 0xFF);
+}
+
+// Private tools can edit the active temporary session without treating it as a writable save slot.
+bool GameInteractor::IsToolSessionLoaded(bool allowDbgSave) {
+    if (!MoPrivateDevToolsAvailable()) {
+        return IsSaveLoaded(allowDbgSave);
+    }
+    return IsSaveLoaded(true) ||
+           (gPlayState != nullptr && GET_PLAYER(gPlayState) != nullptr && gSaveContext.gameMode == GAMEMODE_NORMAL &&
+            IS_BOSS_RUSH && gSaveContext.fileNum == 0xFE);
 }
 
 bool GameInteractor::IsGameplayPaused() {

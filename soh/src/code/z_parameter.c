@@ -1,6 +1,15 @@
+#include "soh/Enhancements/ExtraModes/LoachQuest.h"
+#include "soh/Enhancements/ExtraModes/FishHooks.h"
 #include "soh/Enhancements/randomizer/BombchuBag.h"
 #include "soh/Enhancements/randomizer/GoronKeyRingsShop.h"
 #include "global.h"
+static u8 Inventory_EquippedSlotItem(int button) {
+    if (button < 1 || button > ARRAY_COUNT(gSaveContext.equips.cButtonSlots)) return ITEM_NONE;
+    int slot = gSaveContext.equips.cButtonSlots[button - 1];
+    if (slot == LOACH_BONUS_SLOT) return Loach_BonusItem();
+    return slot < ARRAY_COUNT(gSaveContext.inventory.items) ? gSaveContext.inventory.items[slot] : ITEM_NONE;
+}
+
 #include "soh/Enhancements/Cheats/MoCheatCompatibility.h"
 #include "MoHealingItemEffects.h"
 
@@ -1505,7 +1514,7 @@ void Rando_Inventory_SwapAgeEquipment(void) {
                      (gSaveContext.equips.buttonItems[i] <= ITEM_CLAIM_CHECK))) {
                     if (GameInteractor_Should(VB_SET_BUTTON_ITEM_FROM_C_BUTTON_SLOT, true, i)) {
                         gSaveContext.equips.buttonItems[i] =
-                            gSaveContext.inventory.items[gSaveContext.equips.cButtonSlots[i - 1]];
+                            Inventory_EquippedSlotItem(i);
                     }
                 }
             }
@@ -1543,7 +1552,7 @@ void Rando_Inventory_SwapAgeEquipment(void) {
                     ((gSaveContext.equips.buttonItems[i] >= ITEM_WEIRD_EGG) &&
                      (gSaveContext.equips.buttonItems[i] <= ITEM_CLAIM_CHECK))) {
                     gSaveContext.equips.buttonItems[i] =
-                        gSaveContext.inventory.items[gSaveContext.equips.cButtonSlots[i - 1]];
+                        Inventory_EquippedSlotItem(i);
                 }
             }
 
@@ -1657,7 +1666,7 @@ void Inventory_SwapAgeEquipment(void) {
                     osSyncPrintf("Register_Item_Pt(%d)=%d\n", i, gSaveContext.equips.cButtonSlots[i - 1]);
                     if (GameInteractor_Should(VB_SET_BUTTON_ITEM_FROM_C_BUTTON_SLOT, true, i)) {
                         gSaveContext.equips.buttonItems[i] =
-                            gSaveContext.inventory.items[gSaveContext.equips.cButtonSlots[i - 1]];
+                            Inventory_EquippedSlotItem(i);
                     }
                 }
             }
@@ -1689,7 +1698,7 @@ void Inventory_SwapAgeEquipment(void) {
                      (gSaveContext.equips.buttonItems[i] <= ITEM_CLAIM_CHECK))) {
                     osSyncPrintf("Register_Item_Pt(%d)=%d\n", i, gSaveContext.equips.cButtonSlots[i - 1]);
                     gSaveContext.equips.buttonItems[i] =
-                        gSaveContext.inventory.items[gSaveContext.equips.cButtonSlots[i - 1]];
+                        Inventory_EquippedSlotItem(i);
                 }
             }
 
@@ -2462,6 +2471,7 @@ u8 Item_Give(PlayState* play, u8 item) {
 
         for (i = 0; i < 4; i++) {
             if (gSaveContext.inventory.items[temp + i] == ITEM_NONE) {
+                Loach_BottleWrite(temp + i);
                 gSaveContext.inventory.items[temp + i] = item;
                 return Return_Item(item, MOD_NONE, ITEM_NONE);
             }
@@ -2494,17 +2504,22 @@ u8 Item_Give(PlayState* play, u8 item) {
                         }
                     }
 
+                    Loach_BottleWrite(temp + i);
                     gSaveContext.inventory.items[temp + i] = item;
+                    if (item == ITEM_FISH) Fish_GrantWeight(temp + i);
                     return Return_Item(item, MOD_NONE, ITEM_NONE);
                 }
             }
+            if (Loach_BonusItem() == ITEM_BOTTLE && Loach_SetBonus(item)) return Return_Item(item, MOD_NONE, ITEM_NONE);
         } else {
             if (item == ITEM_LETTER_RUTO) {
                 Flags_SetRandomizerInf(RAND_INF_OBTAINED_RUTOS_LETTER);
             }
             for (i = 0; i < 4; i++) {
                 if (gSaveContext.inventory.items[temp + i] == ITEM_NONE) {
+                    Loach_BottleWrite(temp + i);
                     gSaveContext.inventory.items[temp + i] = item;
+                    if (item == ITEM_FISH) Fish_GrantWeight(temp + i);
                     return Return_Item(item, MOD_NONE, ITEM_NONE);
                 }
             }
@@ -2569,8 +2584,10 @@ u8 Item_Give(PlayState* play, u8 item) {
         return Return_Item(item, MOD_NONE, ITEM_NONE);
     }
 
+    if (Fish_Protected(slot)) return Return_Item(item, MOD_NONE, ITEM_NONE);
     returnItem = gSaveContext.inventory.items[slot];
     osSyncPrintf("Item_Register(%d)=%d  %d\n", slot, item, returnItem);
+    Loach_BottleWrite(slot);
     gSaveContext.inventory.items[slot] = item;
     return Return_Item(item, MOD_NONE, returnItem);
 }
@@ -2693,6 +2710,7 @@ u8 Item_CheckObtainability(u8 item) {
                     return ITEM_NONE;
                 }
             }
+            if (Loach_BonusItem() == ITEM_BOTTLE) return ITEM_NONE;
         } else {
             for (i = 0; i < 4; i++) {
                 if (gSaveContext.inventory.items[temp + i] == ITEM_NONE) {
@@ -2714,6 +2732,8 @@ void Inventory_DeleteItem(u16 item, u16 invSlot) {
         BEANS_BOUGHT = 0;
     }
 
+    if (Fish_Protected(invSlot)) return;
+    Loach_BottleWrite(invSlot);
     gSaveContext.inventory.items[invSlot] = ITEM_NONE;
 
     osSyncPrintf("\nItem_Register(%d)\n", invSlot, gSaveContext.inventory.items[invSlot]);
@@ -2727,10 +2747,26 @@ void Inventory_DeleteItem(u16 item, u16 invSlot) {
 }
 
 s32 Inventory_ReplaceItem(PlayState* play, u16 oldItem, u16 newItem) {
+    if (oldItem >= ITEM_BOTTLE && oldItem <= ITEM_POE && Loach_BonusItem() != ITEM_NONE) {
+        for (int slot = SLOT_BOTTLE_1; slot <= SLOT_BOTTLE_4; ++slot) {
+            if (gSaveContext.inventory.items[slot] != oldItem || Fish_Protected(slot)) continue;
+            Loach_BottleWrite(slot);
+            gSaveContext.inventory.items[slot] = newItem;
+            for (int b=1; b<ARRAY_COUNT(gSaveContext.equips.buttonItems); ++b) {
+                if (gSaveContext.equips.cButtonSlots[b-1] == slot) {
+                    gSaveContext.equips.buttonItems[b] = newItem;
+                    if (play) Interface_LoadItemIcon1(play,b);
+                }
+            }
+            return 1;
+        }
+        return Loach_BonusItem() == oldItem && Loach_SetBonus(newItem);
+    }
     s16 i;
 
     for (i = 0; i < ARRAY_COUNT(gSaveContext.inventory.items); i++) {
-        if (gSaveContext.inventory.items[i] == oldItem) {
+        if (gSaveContext.inventory.items[i] == oldItem && !Fish_Protected(i)) {
+            Loach_BottleWrite(i);
             gSaveContext.inventory.items[i] = newItem;
             osSyncPrintf("アイテム消去(%d)\n", i); // "Item Purge (%d)"
             for (i = 1; i < ARRAY_COUNT(gSaveContext.equips.buttonItems); i++) {
@@ -2748,6 +2784,7 @@ s32 Inventory_ReplaceItem(PlayState* play, u16 oldItem, u16 newItem) {
 }
 
 s32 Inventory_HasEmptyBottle(void) {
+    if (Loach_BonusItem() == ITEM_BOTTLE) return 1;
     u8* items = gSaveContext.inventory.items;
 
     if (items[SLOT_BOTTLE_1] == ITEM_BOTTLE) {
@@ -2771,6 +2808,7 @@ bool Inventory_HasEmptyBottleSlot(void) {
 }
 
 s32 Inventory_HasSpecificBottle(u8 bottleItem) {
+    if (bottleItem != ITEM_NONE && Loach_BonusItem() == bottleItem) return 1;
     u8* items = gSaveContext.inventory.items;
 
     if (items[SLOT_BOTTLE_1] == bottleItem) {
@@ -2787,6 +2825,24 @@ s32 Inventory_HasSpecificBottle(u8 bottleItem) {
 }
 
 void Inventory_UpdateBottleItem(PlayState* play, u8 item, u8 button) {
+    if (!button || button > ARRAY_COUNT(gSaveContext.equips.cButtonSlots)) return;
+    const int slot = gSaveContext.equips.cButtonSlots[button-1];
+    if (Fish_Protected(slot)) return;
+    if (slot == LOACH_BONUS_SLOT) {
+        int old = Loach_BonusItem();
+        if (old == ITEM_NONE || gSaveContext.equips.buttonItems[button] != old) return;
+        if (GameInteractor_Should(VB_EMPTY_BOTTLE_TO_HALF_MILK, old == ITEM_MILK_BOTTLE && item == ITEM_BOTTLE,
+                                  button, item)) item = ITEM_MILK_HALF;
+        if (GameInteractor_Should(VB_UPDATE_BOTTLE_ITEM, true, button, item) &&
+            gSaveContext.equips.cButtonSlots[button-1] == slot && Loach_BonusItem() == old && Loach_SetBonus(item)) {
+            if (Loach_ShowBonus()) play->pauseCtx.cursorItem[PAUSE_ITEM] = item;
+            gSaveContext.buttonStatus[BUTTON_STATUS_INDEX(button)] = BTN_ENABLED;
+        }
+        return;
+    }
+    if (slot >= ARRAY_COUNT(gSaveContext.inventory.items)) return;
+    const u8 original = gSaveContext.inventory.items[slot];
+    const int originalFile = gSaveContext.fileNum;
     osSyncPrintf("item_no=%x,  c_no=%x,  Pt=%x  Item_Register=%x\n", item, button,
                  gSaveContext.equips.cButtonSlots[button - 1],
                  gSaveContext.inventory.items[gSaveContext.equips.cButtonSlots[button - 1]]);
@@ -2801,6 +2857,9 @@ void Inventory_UpdateBottleItem(PlayState* play, u8 item, u8 button) {
     }
 
     if (GameInteractor_Should(VB_UPDATE_BOTTLE_ITEM, true, button, item)) {
+        if (gSaveContext.fileNum != originalFile || gSaveContext.equips.cButtonSlots[button-1] != slot ||
+            gSaveContext.inventory.items[slot] != original) return;
+        Loach_BottleWrite(slot);
         gSaveContext.inventory.items[gSaveContext.equips.cButtonSlots[button - 1]] = item;
     }
 
@@ -2813,6 +2872,12 @@ void Inventory_UpdateBottleItem(PlayState* play, u8 item, u8 button) {
 }
 
 s32 Inventory_ConsumeFairy(PlayState* play) {
+    // Preserve native priority among the original four, even with a bonus fairy equipped.
+    if (Loach_BonusItem() == ITEM_FAIRY) {
+        int slot = SLOT_BOTTLE_1;
+        while (slot <= SLOT_BOTTLE_4 && gSaveContext.inventory.items[slot] != ITEM_FAIRY) ++slot;
+        if (slot > SLOT_BOTTLE_4) return Loach_SetBonus(ITEM_BOTTLE);
+    }
     s32 bottleSlot = SLOT(ITEM_FAIRY);
     s16 i;
     s16 j;
@@ -2820,7 +2885,9 @@ s32 Inventory_ConsumeFairy(PlayState* play) {
     for (i = 0; i < 4; i++) {
         if (gSaveContext.inventory.items[bottleSlot + i] == ITEM_FAIRY) {
             for (j = 1; j < ARRAY_COUNT(gSaveContext.equips.buttonItems); j++) {
-                if (gSaveContext.equips.buttonItems[j] == ITEM_FAIRY) {
+                if (gSaveContext.equips.buttonItems[j] == ITEM_FAIRY &&
+                    gSaveContext.equips.cButtonSlots[j-1] >= SLOT_BOTTLE_1 &&
+                    gSaveContext.equips.cButtonSlots[j-1] <= SLOT_BOTTLE_4) {
                     gSaveContext.equips.buttonItems[j] = ITEM_BOTTLE;
                     Interface_LoadItemIcon1(play, j);
                     i = 0;
@@ -2829,6 +2896,7 @@ s32 Inventory_ConsumeFairy(PlayState* play) {
                 }
             }
             osSyncPrintf("妖精使用＝%d\n", bottleSlot); // "Fairy Usage＝%d"
+            Loach_BottleWrite(bottleSlot + i);
             gSaveContext.inventory.items[bottleSlot + i] = ITEM_BOTTLE;
             return 1;
         }
@@ -5410,7 +5478,7 @@ static void Interface_UpdateVitalsHudToggle(PlayState* play) {
 }
 
 static s32 Interface_IsCountingShopRupees(const InterfaceContext* interfaceCtx) {
-    return interfaceCtx->shopRupeesRemaining > 0 && interfaceCtx->shopRupeesTarget == gSaveContext.rupees &&
+    return interfaceCtx->shopRupeesRemaining != 0 && interfaceCtx->shopRupeesTarget == gSaveContext.rupees &&
            interfaceCtx->shopRupeesFile == gSaveContext.fileNum && gSaveContext.rupeeAccumulator == 0;
 }
 
@@ -7147,7 +7215,10 @@ void Interface_Update(PlayState* play) {
         !Play_InCsMode(play)) {}
 
     if (Interface_IsCountingShopRupees(interfaceCtx) && !BankHylia_IsCountingRupees(play)) {
-        interfaceCtx->shopRupeesRemaining -= Interface_RupeeDeductionStep(interfaceCtx->shopRupeesRemaining);
+        // A negative display offset counts up to an already committed merchant credit.
+        s32 remaining = interfaceCtx->shopRupeesRemaining;
+        interfaceCtx->shopRupeesRemaining += remaining < 0 ? Interface_RupeeDeductionStep(-remaining)
+                                                          : -Interface_RupeeDeductionStep(remaining);
         Interface_PlayRupeeCount();
     } else {
         interfaceCtx->shopRupeesRemaining = 0;

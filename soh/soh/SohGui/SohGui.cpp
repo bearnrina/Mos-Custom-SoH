@@ -129,6 +129,7 @@ std::shared_ptr<SohMenu> GetSohMenu() {
 }
 
 static void ApplyShuffleProtectionOnLoad(int32_t fileNum) {
+    if (MoPrivateDevToolsAvailable()) return;
     if (fileNum < 0 || fileNum >= 3 || gSaveContext.gameMode != GAMEMODE_NORMAL || !IS_LOCAL_WORLD_SHUFFLE) {
         return;
     }
@@ -153,7 +154,7 @@ void SetupMenu() {
     mSohMenu = std::make_shared<SohMenu>(CVAR_WINDOW("Menu"), "Port Menu");
     gui->SetMenu(mSohMenu);
     gui->SetWindowAccessPolicy([](const std::string& name) {
-        if (!MoFraudProtectionEnabled()) {
+        if (!MoDeveloperToolsBlocked()) {
             return true;
         }
         static constexpr std::array<std::string_view, 15> developerWindows = {

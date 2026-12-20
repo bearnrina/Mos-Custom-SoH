@@ -67,6 +67,21 @@ void EnWonderItem_Destroy(Actor* thisx, PlayState* play) {
     }
 }
 
+// The three Hyrule Field bridge triggers share bit 0 of the scene's saved spare word.
+// Play_SaveSceneFlags only replaces chest, switch, clear and collectible masks.
+#define HF_DRAWBRIDGE_RUPEE_CLAIMED 1u
+
+static bool EnWonderItem_IsDrawbridgeRupee(const EnWonderItem* this, const PlayState* play) {
+    const Vec3f* pos = &this->actor.home.pos;
+
+    if (play->sceneNum != SCENE_HYRULE_FIELD || this->wonderMode != WONDERITEM_PROXIMITY_DROP ||
+        this->itemDrop != WONDERITEM_DROP_RED_RUPEE) {
+        return false;
+    }
+    return (pos->x == -99.0f && pos->z == 662.0f) || (pos->x == -1.0f && pos->z == 665.0f) ||
+           (pos->x == 93.0f && pos->z == 659.0f);
+}
+
 void EnWonderItem_DropCollectible(EnWonderItem* this, PlayState* play, s32 autoCollect) {
     static s16 dropTable[] = {
         ITEM00_NUTS,        ITEM00_HEART_PIECE,  ITEM00_MAGIC_LARGE,   ITEM00_MAGIC_SMALL,
@@ -76,7 +91,14 @@ void EnWonderItem_DropCollectible(EnWonderItem* this, PlayState* play, s32 autoC
     s32 i;
     s32 randomDrop;
 
+    // Let shuffled Wonder Items handle their independent checks before limiting the vanilla payout.
     if (GameInteractor_Should(VB_WONDER_DROP_ITEM, true, this)) {
+        const bool bridgeRupee = autoCollect && EnWonderItem_IsDrawbridgeRupee(this, play);
+        if (bridgeRupee && (gSaveContext.sceneFlags[SCENE_HYRULE_FIELD].unk & HF_DRAWBRIDGE_RUPEE_CLAIMED)) {
+            Actor_Kill(&this->actor);
+            return;
+        }
+
         Sfx_PlaySfxCentered(NA_SE_SY_GET_ITEM);
 
         if (this->dropCount == 0) {
@@ -87,7 +109,12 @@ void EnWonderItem_DropCollectible(EnWonderItem* this, PlayState* play, s32 autoC
                 if ((this->itemDrop == WONDERITEM_DROP_FLEXIBLE) || !autoCollect) {
                     Item_DropCollectible(play, &this->actor.world.pos, dropTable[this->itemDrop]);
                 } else {
-                    Item_DropCollectible(play, &this->actor.world.pos, dropTable[this->itemDrop] | 0x8000);
+                    const s16 dropId = bridgeRupee ? ITEM00_RUPEE_PURPLE : dropTable[this->itemDrop];
+                    EnItem00* drop = Item_DropCollectible(play, &this->actor.world.pos, dropId | 0x8000);
+                    if (bridgeRupee && drop != NULL) {
+                        gSaveContext.sceneFlags[SCENE_HYRULE_FIELD].unk |= HF_DRAWBRIDGE_RUPEE_CLAIMED;
+                        break;
+                    }
                 }
             } else {
                 randomDrop = this->itemDrop - WONDERITEM_DROP_RANDOM;

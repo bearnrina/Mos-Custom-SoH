@@ -1,5 +1,7 @@
 #pragma once
 
+#define MO_SPEED_MODIFIER_DEFAULT 1.25f
+
 #ifndef __cplusplus
 #include <stdbool.h>
 #endif
@@ -19,5 +21,6 @@ bool MoFireproofDekuShieldEnabled(void);
 #endif
 
 #ifdef __cplusplus
+bool MoResetSessionCheats();
 bool MoResetRemainingCheats(bool rebind);
 #endif

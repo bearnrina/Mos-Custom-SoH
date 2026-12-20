@@ -1501,6 +1501,58 @@ typedef struct {
     s32 nodeListMax; // if -1, dynamically compute max nodes
 } BgCheckSceneSubdivisionEntry;
 
+// Only the upper edge of the 120-unit vertical counter walls moves. The Mask Shop
+// and Granny already have taller barriers. The finite top still allows Moon Jump.
+static bool BgCheck_IsCounterTop(s16 scene, Vec3s v) {
+    if (v.y != 120) {
+        return false;
+    }
+    switch (scene) {
+        case SCENE_BAZAAR:
+            return v.z == 30;
+        case SCENE_KOKIRI_SHOP:
+            return v.z == 10 || (v.x == -120 && v.z == 0) || (v.x == -200 && v.z == 80) ||
+                   (v.z == -80 && v.x >= 120);
+        case SCENE_GORON_SHOP:
+        case SCENE_ZORA_SHOP:
+            return v.z == -106 || v.z == -120;
+        case SCENE_POTION_SHOP_KAKARIKO:
+            return v.z == 28 || (v.x == -96 && v.z == -100);
+        case SCENE_POTION_SHOP_MARKET:
+            return (v.x == -21 || v.x == 101) && (v.z == -7 || v.z == -41);
+        case SCENE_BOMBCHU_SHOP:
+            return v.z == 40;
+        default:
+            return false;
+    }
+}
+
+static CollisionHeader* BgCheck_RaiseShopCounter(PlayState* play, CollisionHeader* header) {
+    if (play->sceneNum < SCENE_BAZAAR || play->sceneNum > SCENE_BOMBCHU_SHOP) {
+        return header;
+    }
+
+    // Keep the cached resource intact. Build the spatial lookup from this scene's copy.
+    CollisionHeader* local = header;
+    for (s32 i = 0; i < header->numVertices; i++) {
+        if (!BgCheck_IsCounterTop(play->sceneNum, header->vtxList[i])) {
+            continue;
+        }
+        if (local == header) {
+            size_t bytes = sizeof(Vec3s) * header->numVertices;
+            local = GAMESTATE_ALLOC_MC(&play->state, sizeof(CollisionHeader) + bytes);
+            *local = *header;
+            local->vtxList = (Vec3s*)(local + 1);
+            memcpy(local->vtxList, header->vtxList, bytes);
+            if (local->maxBounds.y < 140) {
+                local->maxBounds.y = 140;
+            }
+        }
+        local->vtxList[i].y = 140;
+    }
+    return local;
+}
+
 /**
  * Allocate CollisionContext
  */
@@ -1518,6 +1570,7 @@ void BgCheck_Allocate(CollisionContext* colCtx, PlayState* play, CollisionHeader
     s32 customNodeListMax;
     s32 i;
 
+    colHeader = BgCheck_RaiseShopCounter(play, colHeader);
     colCtx->colHeader = colHeader;
     customNodeListMax = -1;
 

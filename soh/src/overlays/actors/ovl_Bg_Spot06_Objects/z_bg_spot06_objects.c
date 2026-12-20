@@ -104,6 +104,16 @@ void BgSpot06Objects_Init(Actor* thisx, PlayState* play) {
     this->switchFlag = thisx->params & 0xFF;
     thisx->params = (thisx->params >> 8) & 0xFF;
 
+    // The Child wildlife refuge is open for this visit. Do not set the Adult gate switch,
+    // register collision, or run the destructor for components that were never initialized.
+    if (IS_LOCAL_WORLD_SHUFFLE && LINK_IS_CHILD && play->sceneNum == SCENE_LAKE_HYLIA &&
+        gSaveContext.gameMode == GAMEMODE_NORMAL && gSaveContext.sceneLayer <= 1 &&
+        (thisx->params == LHO_WATER_TEMPLE_ENTRACE_GATE || thisx->params == LHO_WATER_TEMPLE_ENTRANCE_LOCK)) {
+        thisx->destroy = NULL;
+        Actor_Kill(thisx);
+        return;
+    }
+
     osSyncPrintf("spot06 obj nthisx->arg_data=[%d]", thisx->params);
 
     switch (thisx->params) {

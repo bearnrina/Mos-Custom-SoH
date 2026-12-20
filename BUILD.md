@@ -1,10 +1,10 @@
-# Building Mo's Custom Ship of Harkinian v0.4.0 Beta
+# Building Mo's Custom SoH v0.5.0 Beta — Local Shuffle Edition
 
 This release targets Windows x64 with the static MSVC runtime. It builds the executable and port resources without a ROM. You need your own compatible game archives to play. See [installation](INSTALL.md).
 
 ## Tools
 
-Use a short writable local path on an NTFS volume and a clean PowerShell 7 session. Install Visual Studio 2022 Community or equivalent with Desktop development with C++, the v143 x64 toolset, Windows SDK, CMake, Git for Windows and 64-bit Python 3. The verified toolchain used MSVC 19.44.35229, MSBuild 17.14.60, SDK 10.0.26100.0, CMake 4.4.4, Python 3.12.16 and PowerShell 7.7. Put cmake, git, tar and python on PATH. Internet access is required for an unseeded setup. Use the tagged source for v0.4.0-beta, including dotfiles. Preserve binary files, zero-length entries and original line endings. No submodule initialization is needed.
+Use a short writable local path on an NTFS volume and a clean PowerShell 7 session. Install Visual Studio 2022 Community or equivalent with Desktop development with C++, the v143 x64 toolset, Windows SDK, CMake, Git for Windows and 64-bit Python 3. The verified toolchain used MSVC 19.44.35229, MSBuild 17.14.60, SDK 10.0.26100.0, CMake 4.4.4, Python 3.12.16 and PowerShell 7.7. Put cmake, git, tar and python on PATH. Internet access is required for an unseeded setup. Use the complete source snapshot for v0.5.0-beta, including dotfiles. Preserve binary files, zero-length entries and original line endings. No submodule initialization is needed.
 
 ## Get the pinned tools and ports
 
@@ -55,7 +55,7 @@ Pass an absolute path to a Python executable instead if it is outside PATH. The 
 $dist = Join-Path $base 'release'
 python ./build-support/Package.py $obj $dist
 if ($LASTEXITCODE) { throw 'Package failed' }
-Get-FileHash "$dist/Mos-Custom-SoH-v0.4.0-Beta-Windows-x64.zip"
+Get-FileHash "$dist/Mos-Custom-SoH-v0.5.0-Beta-Windows-x64.zip"
 ~~~
 
 The new release directory receives the Windows ZIP and SHA256SUMS.txt. The packager checks the notice manifest and packages only the two Release artifacts, player guides and notices. Extract the ZIP into a separate writable directory and follow INSTALL.md. Raw source checkouts, compiler output directories and game archives are unsuitable for a binary release. Compiler and link differences can change hashes. Compare the unpacked resources, metadata and runtime behavior as well.

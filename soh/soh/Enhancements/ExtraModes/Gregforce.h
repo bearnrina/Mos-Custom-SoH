@@ -44,6 +44,7 @@ s32 Gregforce_IsPromptMenu(u16 id);
 s32 Gregforce_HasReactionTextbox(PlayState* play);
 s32 Gregforce_CanClaimSong(PlayState* play);
 s32 Gregforce_ClaimSongReaction(PlayState* play, u8 song);
+s32 Gregforce_HasReturn(PlayState* play, u16 id);
 s32 Gregforce_AdvanceMenu(PlayState* play);
 void Gregforce_ResetNotes(void);
 s32 Gregforce_ConsumeNote(PlayState* play, u8 button);

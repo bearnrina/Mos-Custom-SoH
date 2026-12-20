@@ -6,6 +6,8 @@
 
 #include "z_en_diving_game.h"
 #include "soh/Enhancements/randomizer/ProgressionInsurance.h"
+#include "soh/Enhancements/randomizer/LocalWorldShuffle.h"
+#include "soh/Enhancements/randomizer/LocalWorldWalletRules.h"
 #include "overlays/actors/ovl_En_Ex_Ruppy/z_en_ex_ruppy.h"
 #include "objects/object_zo/object_zo.h"
 #include "vt.h"
@@ -462,7 +464,12 @@ void func_809EE96C(EnDivingGame* this, PlayState* play) {
 }
 
 static void EnDivingGame_OfferFirstReward(EnDivingGame* this, PlayState* play) {
-    // This native first-prize check stays collectible after a shuffled scale.
+    if (LocalWorldShuffle_NpcEnabled() &&
+        gSaveContext.ship.newGameConfig.itemRulesVersion >= NEW_GAME_LOCAL_WORLD_RULES_V7) {
+        LocalWorldShuffle_OfferNpcPrize(&this->actor, play, RC_ZD_DIVING_MINIGAME, GI_SCALE_SILVER, 90.0f, 10.0f);
+        return;
+    }
+    // Historical first prize stays collectible after a shuffled scale.
     // Preserve the one-time diving receipt and leave the Golden Scale on its own check.
     s16 prize = IS_LOCAL_WORLD_SHUFFLE && CUR_UPG_VALUE(UPG_SCALE) >= 1 ? GI_RUPEE_BLUE : GI_SCALE_SILVER;
     if (Actor_OfferGetItem(&this->actor, play, prize, 90.0f, 10.0f) &&
@@ -489,6 +496,7 @@ void func_809EEA90(EnDivingGame* this, PlayState* play) {
     SkelAnime_Update(&this->skelAnime);
     if (Actor_HasParent(&this->actor, play) ||
         !GameInteractor_Should(VB_GIVE_ITEM_FROM_DIVING_MINIGAME, true, &this->actor)) {
+        LocalWorldShuffle_AcceptNpcPrize(&this->actor, play, RC_ZD_DIVING_MINIGAME);
         this->actionFunc = func_809EEAF8;
     } else {
         if (GameInteractor_Should(VB_GIVE_ITEM_FROM_DIVING_MINIGAME, true, &this->actor)) {

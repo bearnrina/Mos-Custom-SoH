@@ -15,7 +15,7 @@ void FrameAdvance_Init(FrameAdvanceContext* frameAdvCtx) {
  * This function returns true when frame advance is not active (game will run normally)
  */
 s32 FrameAdvance_Update(FrameAdvanceContext* frameAdvCtx, Input* input) {
-    if (MoFraudProtectionEnabled()) {
+    if (MoDeveloperToolsBlocked()) {
         FrameAdvance_Init(frameAdvCtx);
         CVarClear(CVAR_DEVELOPER_TOOLS("FrameAdvanceTick"));
         return true;

@@ -1,3 +1,4 @@
+#include "soh/Enhancements/ExtraModes/LoachQuest.h"
 #include "z_kaleido_scope.h"
 #include "textures/parameter_static/parameter_static.h"
 
@@ -434,16 +435,20 @@ void KaleidoScope_DrawDebugEditor(PlayState* play) {
                         Inventory_DeleteItem(ITEM_OCARINA_FAIRY, SLOT(ITEM_OCARINA_FAIRY));
                     } else if (CHECK_BTN_ALL(input->press.button, BTN_CLEFT)) {
                         if (gSaveContext.inventory.items[i] == ITEM_NONE) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i] = ITEM_OCARINA_FAIRY;
                         } else if ((gSaveContext.inventory.items[i] >= ITEM_OCARINA_FAIRY) &&
                                    (gSaveContext.inventory.items[i] < ITEM_OCARINA_TIME)) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i]++;
                         }
                     } else if (CHECK_BTN_ALL(input->press.button, BTN_CRIGHT)) {
                         if (gSaveContext.inventory.items[i] == ITEM_NONE) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i] = ITEM_OCARINA_TIME;
                         } else if ((gSaveContext.inventory.items[i] > ITEM_OCARINA_FAIRY) &&
                                    (gSaveContext.inventory.items[i] <= ITEM_OCARINA_TIME)) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i]--;
                         }
                     }
@@ -452,16 +457,20 @@ void KaleidoScope_DrawDebugEditor(PlayState* play) {
                         Inventory_DeleteItem(ITEM_HOOKSHOT, SLOT(ITEM_HOOKSHOT));
                     } else if (CHECK_BTN_ALL(input->press.button, BTN_CLEFT)) {
                         if (gSaveContext.inventory.items[i] == ITEM_NONE) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i] = ITEM_HOOKSHOT;
                         } else if ((gSaveContext.inventory.items[i] >= ITEM_HOOKSHOT) &&
                                    (gSaveContext.inventory.items[i] < ITEM_LONGSHOT)) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i]++;
                         }
                     } else if (CHECK_BTN_ALL(input->press.button, BTN_CRIGHT)) {
                         if (gSaveContext.inventory.items[i] == ITEM_NONE) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i] = ITEM_LONGSHOT;
                         } else if ((gSaveContext.inventory.items[i] > ITEM_HOOKSHOT) &&
                                    (gSaveContext.inventory.items[i] <= ITEM_LONGSHOT)) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i]--;
                         }
                     }
@@ -470,16 +479,20 @@ void KaleidoScope_DrawDebugEditor(PlayState* play) {
                         Inventory_DeleteItem(ITEM_POCKET_EGG, SLOT(ITEM_POCKET_EGG));
                     } else if (CHECK_BTN_ALL(input->press.button, BTN_CLEFT)) {
                         if (gSaveContext.inventory.items[i] == ITEM_NONE) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i] = ITEM_POCKET_EGG;
                         } else if ((gSaveContext.inventory.items[i] >= ITEM_POCKET_EGG) &&
                                    (gSaveContext.inventory.items[i] < ITEM_CLAIM_CHECK)) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i]++;
                         }
                     } else if (CHECK_BTN_ALL(input->press.button, BTN_CRIGHT)) {
                         if (gSaveContext.inventory.items[i] == ITEM_NONE) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i] = ITEM_CLAIM_CHECK;
                         } else if ((gSaveContext.inventory.items[i] > ITEM_POCKET_EGG) &&
                                    (gSaveContext.inventory.items[i] <= ITEM_CLAIM_CHECK)) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i]--;
                         }
                     }
@@ -488,16 +501,20 @@ void KaleidoScope_DrawDebugEditor(PlayState* play) {
                         Inventory_DeleteItem(ITEM_WEIRD_EGG, SLOT(ITEM_WEIRD_EGG));
                     } else if (CHECK_BTN_ALL(input->press.button, BTN_CLEFT)) {
                         if (gSaveContext.inventory.items[i] == ITEM_NONE) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i] = ITEM_WEIRD_EGG;
                         } else if ((gSaveContext.inventory.items[i] >= ITEM_WEIRD_EGG) &&
                                    (gSaveContext.inventory.items[i] < ITEM_SOLD_OUT)) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i]++;
                         }
                     } else if (CHECK_BTN_ALL(input->press.button, BTN_CRIGHT)) {
                         if (gSaveContext.inventory.items[i] == ITEM_NONE) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i] = ITEM_SOLD_OUT;
                         } else if ((gSaveContext.inventory.items[i] > ITEM_WEIRD_EGG) &&
                                    (gSaveContext.inventory.items[i] <= ITEM_SOLD_OUT)) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i]--;
                         }
                     }
@@ -506,16 +523,20 @@ void KaleidoScope_DrawDebugEditor(PlayState* play) {
                         Inventory_DeleteItem(ITEM_BOTTLE + i - SLOT_BOTTLE_1, SLOT(ITEM_BOTTLE) + i - SLOT_BOTTLE_1);
                     } else if (CHECK_BTN_ALL(input->press.button, BTN_CLEFT)) {
                         if (gSaveContext.inventory.items[i] == ITEM_NONE) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i] = ITEM_BOTTLE;
                         } else if ((gSaveContext.inventory.items[i] >= ITEM_BOTTLE) &&
                                    (gSaveContext.inventory.items[i] <= ITEM_MILK_HALF)) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i]++;
                         }
                     } else if (CHECK_BTN_ALL(input->press.button, BTN_CRIGHT)) {
                         if (gSaveContext.inventory.items[i] == ITEM_NONE) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i] = ITEM_POE;
                         } else if ((gSaveContext.inventory.items[i] >= ITEM_POTION_RED) &&
                                    (gSaveContext.inventory.items[i] <= ITEM_POE)) {
+                            Loach_BottleWrite(i);
                             gSaveContext.inventory.items[i]--;
                         }
                     }
@@ -525,6 +546,7 @@ void KaleidoScope_DrawDebugEditor(PlayState* play) {
                         CHECK_BTN_ALL(input->press.button, BTN_CRIGHT)) {
                         if (i == SLOT_TRADE_ADULT) {
                             if (gSaveContext.inventory.items[i] == ITEM_NONE) {
+                                Loach_BottleWrite(i);
                                 gSaveContext.inventory.items[i] = ITEM_BEAN;
                             } else {
                                 Inventory_DeleteItem(ITEM_BEAN, SLOT(ITEM_BEAN));
@@ -533,6 +555,7 @@ void KaleidoScope_DrawDebugEditor(PlayState* play) {
                             j = sSlotItems[i];
                             osSyncPrintf("i=%d  j=%d\n", i, j);
                             if (gSaveContext.inventory.items[i] == ITEM_NONE) {
+                                Loach_BottleWrite(i);
                                 gSaveContext.inventory.items[i] = j;
                             } else {
                                 Inventory_DeleteItem(j, i);

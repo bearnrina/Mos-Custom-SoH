@@ -1,0 +1,12 @@
+# Verify the actual policy consumed by MoPrivateDevToolsAvailable, including stale object/link outputs.
+if(NOT EXPECT MATCHES "^(Public|Private)$" OR NOT EXISTS "${BINARY}")
+    message(FATAL_ERROR "Specify BINARY and EXPECT=Public or Private")
+endif()
+file(STRINGS "${BINARY}" markers REGEX "MoSoH-Access:(Public|Private)-v1")
+set(access_Public 0)
+set(access_Private 1)
+list(LENGTH markers count)
+if(NOT count EQUAL 1 OR NOT markers MATCHES "${access_${EXPECT}}:MoSoH-Access:${EXPECT}-v1")
+    message(FATAL_ERROR "Missing, mixed or wrong developer access policy in ${BINARY}")
+endif()
+message(STATUS "Verified ${EXPECT} developer policy in ${BINARY}")

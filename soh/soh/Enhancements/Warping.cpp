@@ -51,7 +51,7 @@ void SaveConfig() {
 }
 
 void Warp(WarpPoint& warpPoint) {
-    if (MoFraudProtectionEnabled()) {
+    if (MoDeveloperToolsBlocked()) {
         return;
     }
     if (gPlayState == NULL) {

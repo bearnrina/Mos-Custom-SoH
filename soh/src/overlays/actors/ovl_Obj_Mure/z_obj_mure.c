@@ -4,7 +4,9 @@
  * Description: Spawns Fish, Bug, Butterfly
  */
 
+#include "soh/Enhancements/ExtraModes/FishHooks.h"
 #include "z_obj_mure.h"
+#include "overlays/actors/ovl_En_Fish/z_en_fish.h"
 
 #define FLAGS 0
 
@@ -210,6 +212,13 @@ void ObjMure_SpawnActors(ObjMure* this, PlayState* play) {
         case 1:
             ObjMure_SpawnActors1(this, play);
             break;
+    }
+    if (this->type == OBJMURE_TYPE_FISH && IS_LOCAL_WORLD_SHUFFLE) {
+        for (int i = 0; i < ObjMure_GetMaxChildSpawns(this); ++i) {
+            Actor* child = this->children[i];
+            if (child && child->id == ACTOR_EN_FISH)
+                ((EnFish*)child)->sourceId = Fish_SchoolMember(play, &this->actor, i);
+        }
     }
 }
 

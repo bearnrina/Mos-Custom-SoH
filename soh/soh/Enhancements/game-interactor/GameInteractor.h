@@ -530,6 +530,7 @@ class GameInteractor {
 
     // Helpers
     static bool IsSaveLoaded(bool allowDbgSave = false);
+    static bool IsToolSessionLoaded(bool allowDbgSave = false);
     static bool IsGameplayPaused();
     static bool IsPlayerInControl();
     static bool CanSpawnActor();

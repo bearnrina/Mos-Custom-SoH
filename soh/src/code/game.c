@@ -108,7 +108,7 @@ void func_800C4344(GameState* gameState) {
         HREG(95) = CHECK_BTN_ALL(selectedInput->press.button, hReg82);
     }
 
-    if (!MoFraudProtectionEnabled() &&
+    if (!MoDeveloperToolsBlocked() &&
         (CVarGetInteger(CVAR_DEVELOPER_TOOLS("RegEditEnabled"), 0) || gIsCtrlr2Valid)) {
         func_8006390C(&gameState->input[1]);
     }

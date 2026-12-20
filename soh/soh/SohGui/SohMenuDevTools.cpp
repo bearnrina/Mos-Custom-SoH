@@ -125,12 +125,12 @@ void SohMenu::AddMenuDevTools() {
 
     WidgetPath debugPath = { "Dev Tools", "General", SECTION_COLUMN_1 };
     const auto hideForFraud = [](WidgetInfo& info) {
-        info.isHidden = MoFraudProtectionEnabled();
+        info.isHidden = MoFraudProtectionEnabled() && !MoPrivateDevToolsAvailable();
     };
     AddWidget(debugPath, "Debug", WIDGET_SEPARATOR_TEXT).PreFunc(hideForFraud);
     AddWidget(debugPath, "Debug Mode", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_DEVELOPER_TOOLS("DebugEnabled"))
-        .Options(CheckboxOptions().Tooltip("Enables the four shortcuts below. Hold No Clip or Moon Jump to move."))
+        .Options(CheckboxOptions().Tooltip("Enables the four shortcuts below. Hold No Clip or Moon Jump to move. Use disposable saves for debugging."))
         .PreFunc(hideForFraud);
 
     for (const auto& binding : debugCombinations) {
@@ -215,7 +215,7 @@ void SohMenu::AddMenuDevTools() {
         .Options(CheckboxOptions()
                      .Tooltip("Translate the Debug Warp Screen based on the game language.")
                      .DefaultValue(true));
-    AddWidget(path, "Warp Points", WIDGET_CUSTOM).CustomFunction(WarpPointsWidget).HideInSearch(true);
+    AddWidget(path, "Warp Points", WIDGET_CUSTOM).PreFunc([](WidgetInfo& info) { info.isHidden = MoDeveloperToolsBlocked(); }).CustomFunction(WarpPointsWidget).HideInSearch(true);
 
     path.column = SECTION_COLUMN_3;
     AddWidget(path, "Resource logging", WIDGET_CVAR_CHECKBOX)

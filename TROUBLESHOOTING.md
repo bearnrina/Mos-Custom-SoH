@@ -1,0 +1,14 @@
+# Troubleshooting
+
+| Symptom | What to try |
+| --- | --- |
+| Startup fails or the extractor prompt appears | Extract the whole ZIP to a writable local directory. Check that soh.exe and soh.o2r match. Add a compatible oot.o2r or oot-mq.o2r. For incompatible data, regenerate from your supported dump using [Install](INSTALL.md). |
+| Controller missing or mapped incorrectly | Connect it before starting. Check Windows device detection, then Settings → Controls. Select the intended port and rebind buttons and sticks. Compare with a fresh profile before replacing your backup. |
+| Blank screen or graphics error | Update the graphics driver. Test a fresh folder with default window settings and no texture packs. If the menu opens, try a supported alternative graphics backend. |
+| Silent or unexpected audio | Check Windows output and volume, in-game volume and audio device. Restart with stock resources. The default Gregforce cue is Enter Zelda. |
+| Missing animation or mod conflict | Check pack compatibility and enable one pack at a time after a clean restart. Some optional moves need external animations. |
+| Missing file or quest choice | Confirm the Save directory, layout archives and File Select visibility settings. Restore a separate backup copy using [Upgrade](UPGRADE.md). Never regenerate a seed to repair a file. |
+| Developer windows close | Shuffle gameplay restricts cheats and related tools automatically. Check outside that save. |
+| Long pause or save | Allow the operation to finish. Try a local drive with free space and no mods. Note the delay and whether it repeats. |
+
+Report reproducible problems through [GitHub Issues](https://github.com/bearnrina/Mos-Custom-SoH/issues). Include product and Windows versions, graphics backend, mode, seed and options if relevant, layout, Link’s age, location, mods, steps, expected result and what happened. Include relevant redacted log excerpts if available. Keep credentials, personal paths, game data and private files out of reports.

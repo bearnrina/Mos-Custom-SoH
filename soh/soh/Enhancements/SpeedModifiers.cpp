@@ -5,6 +5,7 @@
 #include "soh/ShipInit.hpp"
 #include "soh/OTRGlobals.h"
 #include "soh/Enhancements/BunnyHood.h"
+#include "soh/Enhancements/Cheats/MoCheatCompatibility.h"
 
 extern "C" {
 #include "z64.h"
@@ -19,7 +20,7 @@ extern void func_8083DDC8(Player* player, PlayState* play);
 #define CVAR_SPEED_MODIFIER_JUMP_TOGGLE CVAR_CHEAT("SpeedModifier.DoesntChangeJump")
 
 static f32 GetSpeedModifierFactor(bool inputAvailable) {
-    f32 value = CVarGetFloat(CVAR_SPEED_MODIFIER_VALUE_NAME, 1.0f);
+    f32 value = CVarGetFloat(CVAR_SPEED_MODIFIER_VALUE_NAME, MO_SPEED_MODIFIER_DEFAULT);
     if (value == 1.0f) {
         return 1.0f;
     }
@@ -56,10 +57,10 @@ static bool ShouldAmplifyJump(Player* player) {
 }
 
 static void RegisterSpeedModifiers() {
-    bool speedModifierActive = CVarGetFloat(CVAR_SPEED_MODIFIER_VALUE_NAME, 1.0f) != 1.0f;
+    bool speedModifierActive = CVarGetFloat(CVAR_SPEED_MODIFIER_VALUE_NAME, MO_SPEED_MODIFIER_DEFAULT) != 1.0f;
     bool bunnyHoodActive = Ship_GetBunnyHoodMode() != BUNNY_HOOD_VANILLA;
     bool jumpsClamped =
-        Ship_GetBunnyHoodMode() == BUNNY_HOOD_FAST || (CVarGetFloat(CVAR_SPEED_MODIFIER_VALUE_NAME, 1.0f) != 1.0f &&
+        Ship_GetBunnyHoodMode() == BUNNY_HOOD_FAST || (CVarGetFloat(CVAR_SPEED_MODIFIER_VALUE_NAME, MO_SPEED_MODIFIER_DEFAULT) != 1.0f &&
                                                        CVarGetInteger(CVAR_SPEED_MODIFIER_JUMP_TOGGLE, 0) == 1);
 
     static f32 lastRunSpeed = 0.0f;
@@ -100,14 +101,7 @@ static void RegisterSpeedModifiers() {
 
         *should = false;
     });
-
-    // Swim speed multiplied in place. Called per speed z_player scales; bunny hood does not apply underwater.
-    COND_VB_SHOULD(VB_PLAYER_MODIFY_SWIM_SPEED, speedModifierActive, {
-        [[maybe_unused]] Player* player = va_arg(args, Player*);
-        f32* value = va_arg(args, f32*);
-        bool inputAvailable = va_arg(args, int) != 0;
-        *value *= GetSpeedModifierFactor(inputAvailable);
-    });
+    // Swimming has its own stroke bonus. Leave both the native cap and target alone.
 }
 
 static RegisterShipInitFunc initFunc(RegisterSpeedModifiers, { "IS_RANDO", CVAR_SPEED_MODIFIER_VALUE_NAME,

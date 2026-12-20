@@ -18,7 +18,7 @@ extern "C" SaveContext gSaveContext;
 #define CVAR_PREV_TIME_VALUE CVarGetInteger(CVAR_PREV_TIME_NAME, CVAR_PREV_TIME_DEFAULT)
 
 void OnGameFrameUpdateFreezeTime() {
-    if (!GameInteractor::IsSaveLoaded(true)) {
+    if (!GameInteractor::IsToolSessionLoaded(true)) {
         return;
     }
 
