@@ -16,7 +16,7 @@ Start a Hylian Loach Hunt or return to an existing adventure. This update expand
 
 ## Install or upgrade
 
-Download `Mos-Custom-SoH-v0.5.0-Beta-Windows-x64.zip` and compare its SHA-256 with `SHA256SUMS.txt`. Extract to a new writable folder. Supply your own compatible oot.o2r or oot-mq.o2r, or both for Mixed. Run soh.exe. The ZIP includes installation and upgrade guides.
+Verify the Windows x64 ZIP against SHA256SUMS.txt and extract the whole package into a new writable folder. This packaging correction includes the assets folder for native ROM extraction. Run soh.exe with your own supported ROM dumps or provide compatible oot.o2r or oot-mq.o2r files. Mixed requires both archives. See INSTALL.md and UPGRADE.md.
 
 Back up your previous installation before copying saves or settings. Supported old seeds retain their rules. Previously lost progression items are not restored.
 

@@ -1,6 +1,6 @@
 # Building Mo's Custom SoH v0.5.0 Beta — Local Shuffle Edition
 
-This release targets Windows x64 with the static MSVC runtime. It builds the executable and port resources without a ROM. You need your own compatible game archives to play. See [installation](INSTALL.md).
+This release targets Windows x64 with the static MSVC runtime. It builds the executable and port resources without a ROM. The package includes native extraction definitions. Supply your own supported ROMs or compatible game archives to play. See [installation](INSTALL.md).
 
 ## Tools
 
@@ -58,7 +58,7 @@ if ($LASTEXITCODE) { throw 'Package failed' }
 Get-FileHash "$dist/Mos-Custom-SoH-v0.5.0-Beta-Windows-x64.zip"
 ~~~
 
-The new release directory receives the Windows ZIP and SHA256SUMS.txt. The packager checks the notice manifest and packages only the two Release artifacts, player guides and notices. Extract the ZIP into a separate writable directory and follow INSTALL.md. Raw source checkouts, compiler output directories and game archives are unsuitable for a binary release. Compiler and link differences can change hashes. Compare the unpacked resources, metadata and runtime behavior as well.
+The new release directory receives the Windows ZIP and SHA256SUMS.txt. The packager checks the notice manifest and packages the two Release artifacts, player guides, notices and the extraction definitions under soh/assets/yml. Keep build-support/extractor-files.json with the source. It pins the exact paths and SHA-256 values copied into assets. Review upstream definition changes and update the inventory and count together before packaging. No ROM or generated game archive belongs in the source or ZIP. Extract the ZIP into a separate writable directory and follow INSTALL.md. Raw source checkouts, compiler output directories and game archives are unsuitable for a binary release. Compiler and link differences can change hashes. Compare the unpacked resources, metadata and runtime behavior as well.
 
 ## Source and dependency provenance
 

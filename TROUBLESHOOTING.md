@@ -2,7 +2,7 @@
 
 | Symptom | What to try |
 | --- | --- |
-| Startup fails or the extractor prompt appears | Extract the whole ZIP to a writable local directory. Check that soh.exe and soh.o2r match. Add a compatible oot.o2r or oot-mq.o2r. For incompatible data, regenerate from your supported dump using [Install](INSTALL.md). |
+| First launch or missing extraction files | The generation prompt is expected without game archives. Use your own supported ROM or existing compatible archives. If assets are missing, extract the entire corrected ZIP again. Keep assets/config.yml and all version subfolders beside soh.exe as described in [Install](INSTALL.md). |
 | Controller missing or mapped incorrectly | Connect it before starting. Check Windows device detection, then Settings → Controls. Select the intended port and rebind buttons and sticks. Compare with a fresh profile before replacing your backup. |
 | Blank screen or graphics error | Update the graphics driver. Test a fresh folder with default window settings and no texture packs. If the menu opens, try a supported alternative graphics backend. |
 | Silent or unexpected audio | Check Windows output and volume, in-game volume and audio device. Restart with stock resources. The default Gregforce cue is Enter Zelda. |

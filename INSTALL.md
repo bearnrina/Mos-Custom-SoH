@@ -2,7 +2,7 @@
 
 Mo's Custom SoH v0.5.0 Beta — Local Shuffle Edition
 
-Use 64-bit Windows with an up-to-date graphics driver and a writable local folder. This package has no ROM extractor assets. You need compatible game archives from your own supported copy of Ocarina of Time.
+Use 64-bit Windows with an up-to-date graphics driver and a writable local folder. The native extractor is included. Bring your own supported ROM dump or compatible game archives.
 
 ## Start in a new folder
 
@@ -13,17 +13,20 @@ Use 64-bit Windows with an up-to-date graphics driver and a writable local folde
 
 ## If you already have compatible archives
 
-Copy oot.o2r for Original or oot-mq.o2r for Master Quest next to soh.exe. Supply both for Mixed and access to both layouts. Select only modes supported by your data. Existing compatible archives do not require an assets directory. Keep the originals backed up. Never rename a ROM or a port archive to imitate a game archive.
+Copy your compatible oot.o2r for Original or oot-mq.o2r for Master Quest next to soh.exe. Supply both for Mixed. Keep backups and leave the included assets folder in place. Never rename a ROM or a port archive to imitate a game archive.
 
 ## If you need to generate archives
 
-Check your own dump against the [supported hash list](https://github.com/HarbourMasters/Shipwright/blob/develop/docs/supportedHashes.json) for the corresponding extractor version. Verify compatibility with the selected release. Use a legitimate compatible Ship of Harkinian distribution with its complete matching extraction assets. Start its extractor in a separate writable folder and follow the prompts for your supported dump. Repeat for the other layout if needed. Copy the resulting compatible game archives using the instructions above.
+1. Keep the complete assets folder beside soh.exe and soh.o2r. It contains extraction definitions for all supported versions.
+2. Run soh.exe. When asked whether to generate an archive, choose Yes. Select your own supported, uncompressed .z64, .n64 or .v64 file. If the ROMs are already beside soh.exe, you can accept the prompt to process them.
+3. Let extraction finish. To use both layouts, extract your other supported dump when prompted. You can also drag a supported ROM onto soh.exe in File Explorer to add the other layout later.
+4. Check for oot.o2r (Original) or oot-mq.o2r (Master Quest) beside soh.exe. Keep both for Mixed. Restart normally without passing any ROMs. Keep your ROMs and generated archives private.
 
-Keep game data private. An empty assets directory cannot extract a ROM.
+If a ROM is rejected, check the dump and its format. Unpack compressed files first. Do not rename an unsupported file.
 
 ## First launch
 
-1. Run `soh.exe`. Allow the first startup to finish. If you see **Extractor assets not found**, close the game and check your game archives. This download omits the extractor. Use the separate extraction instructions above.
+1. Run soh.exe and allow startup to finish. If you see **Extractor assets not found**, close the game and extract the entire corrected ZIP into a fresh writable folder. An empty assets folder cannot work.
 2. Press Escape to open Settings. Check Controls, map your keyboard or controller and test the sticks. Choose a graphics backend and resolution supported by your display. Check audio output before starting.
 3. Under Settings → Presets, review the checked sections and choose Apply for the [preset](FEATURES.md) you want. You can keep the defaults.
 4. Select an empty slot. Choose Normal for a standard adventure or Shuffle Mode to choose options and generate a seed. Check the layout, review the result, accept it and finish naming the file. Let saving finish before closing.

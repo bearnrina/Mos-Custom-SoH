@@ -20,7 +20,7 @@ Mo’s Features brings together gameplay, controls, interface and difficulty opt
 
 ## Start playing
 
-Download the Windows x64 ZIP and SHA256SUMS.txt from [Releases](https://github.com/bearnrina/Mos-Custom-SoH/releases). Extract it to a fresh writable folder. Keep soh.exe and its matching soh.o2r together. Supply your own compatible oot.o2r, oot-mq.o2r or both. No ROM or extracted game archive is included. See [Installation and upgrades](INSTALL.md) for generating archives from your own supported game dump.
+Extract the entire Windows x64 ZIP from [Releases](https://github.com/bearnrina/Mos-Custom-SoH/releases) into a fresh writable folder. Keep assets, soh.exe and soh.o2r together. Launch soh.exe to generate game archives from your own supported ROMs, or supply your compatible oot.o2r and/or oot-mq.o2r. Mixed needs both. No ROM or extracted game archive is included. See [Installation and upgrades](INSTALL.md).
 
 Run soh.exe and configure controls. Escape opens the menu with default bindings. Back up the whole installation before upgrading. Supported older saves retain their own rules. Do not edit a rejected save or overwrite your only copy. Optional texture and audio packs are separate. Test a clean setup before enabling them.
 
