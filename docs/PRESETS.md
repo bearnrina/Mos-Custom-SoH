@@ -1,12 +1,26 @@
-# Permanent presets
+# Choosing a preset
 
-Open **Settings → Presets**. These four presets are embedded in the game.
+[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md)
 
-| Preset | Starting hearts | Crawl Speed | Presentation and gameplay |
-| --- | ---: | ---: | --- |
-| Mo's OG+ | 4 | +1 | Veteran starting point. Remembers save location, enables Sunlight Arrows, and skips several boss, story and entrance sequences. |
-| Mo's Nostalgia+ | 4 | +1 | Accessible enhanced starting point. Remembers save location and enables Sunlight Arrows, with more story, entrance and boss sequences left visible. |
-| Mo's Vanilla+ | 3 | +1 | More traditional presentation. Leaves Sunlight Arrows and Remember Save Location off and retains more original sequences. |
-| Mo's Custom Settings | — | — | A reset and customization baseline. Applies a curated HUD, Navi colors, Press Start 2P overlay font, 2× internal resolution and selected interface settings. |
+Open **Settings → Presets**. For a first playthrough with the story intact, try **Mo’s Nostalgia+**. For three starting hearts and normal enemy health, try **Mo’s Vanilla+**. All three gameplay choices include enhancements.
 
-The three gameplay presets enable Lose Rupees on Death, so review death consequences even if you are choosing a gentler presentation. Custom Settings carries its own reset warning. Back up your preferences before applying it if you want to keep a previous setup. Preset application protects controller mappings, shortcut assignments and window preferences where supported. Active Fraud Protection and a save's locked Shuffle configuration continue to enforce their policies. Review the values in the menu after applying a preset.
+
+Check the selected sections before choosing **Apply**. Gameplay presets replace enhancement settings, including some settings you may have changed manually.
+
+| Preset | Starting point |
+| --- | --- |
+| Mo's OG+ | Four hearts, 150% enemy health, random sizes, Witching Hour Darkness, fast chests and selected scene skips. |
+| Mo's Nostalgia+ | Four hearts, 150% enemy health, random sizes and Witching Hour Darkness, with regular chest timing and story scenes retained. |
+| Mo's Vanilla+ | Three hearts, 100% enemy health and regular heart and magic drop filters. Includes enhancements. |
+| Mo's Custom Settings | Merges selected settings and replaces audio and cosmetics. Apply separately if you want those preferences. |
+
+All three gameplay presets leave Containers of Agony and Skip Bottle Pickup Messages off. Prevent Size Extremes defaults on and limits randomized sizes to 65–150%. Owl Flyaway Rupee defaults on.
+
+
+## Before applying
+
+With Enhancements selected, all three gameplay profiles restore the Speed Modifier to 125%. They also turn on Faster Swim Boosting and Breakable Arrow Signs and enable rupee loss at Game Over. OG+ and Nostalgia+ enable Mo’s Custom Controls and three-hit Deku Sticks. Vanilla+ leaves those two switches off. Check your controls after applying.
+
+Mo’s Custom Settings leaves the speed multiplier alone. Back up your configuration before replacing audio or cosmetics. You can adjust individual options afterward. Presets cannot rearrange a locked seed or change an existing file’s starting hearts.
+
+[Home](../README.md) · [Feature reference](FEATURES.md) · [FAQ](FAQ.md)

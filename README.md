@@ -1,51 +1,105 @@
-# Mo's Custom SoH v0.5.0 Beta.1 — Windows Extraction Fix
+# Mo's Custom Ship of Harkinian
 
-**Recommended Windows x64 download · Prerelease**
+[Home](README.md) · [Features](docs/FEATURES.md) · [Gallery](docs/SCREENSHOTS.md) · [Install](docs/INSTALLATION.md) · [Release Notes](docs/releases/index.md) · [Announcements](docs/ANNOUNCEMENTS.md) · [Development History](docs/DEVELOPMENT-HISTORY.md)
 
-[Download Windows ZIP](https://github.com/bearnrina/Mos-Custom-SoH/releases/download/v0.5.0-beta.1/Mos-Custom-SoH-v0.5.0-Beta-Windows-x64.zip) · [SHA256SUMS.txt](https://github.com/bearnrina/Mos-Custom-SoH/releases/download/v0.5.0-beta.1/SHA256SUMS.txt) · [Beta.1 release notes](https://github.com/bearnrina/Mos-Custom-SoH/releases/tag/v0.5.0-beta.1)
+**v0.5.0 Beta.1 · Local Shuffle Edition · Windows x64**
 
-Beta.1 restores the extraction files missing from the original Beta ZIP. If you saw **Extractor assets not found**, extract the full Beta.1 ZIP to a new writable folder. Launch soh.exe, choose Yes and select your own supported ROM. Existing compatible archives still work. Mixed requires both Original and Master Quest.
+This build is in beta. GitHub lists Beta.1 as the latest release.
 
-The game still displays **v0.5.0 Beta — Local Shuffle Edition**. The executable and gameplay are unchanged. [Installation instructions](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/INSTALL.md) · [Matching tagged source](https://github.com/bearnrina/Mos-Custom-SoH/tree/v0.5.0-beta.1) · [Build and packaging instructions](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/BUILD.md)
+**[Download Windows x64 ZIP](https://github.com/bearnrina/Mos-Custom-SoH/releases/download/v0.5.0-beta.1/Mos-Custom-SoH-v0.5.0-Beta-Windows-x64.zip)** · [SHA256SUMS.txt](https://github.com/bearnrina/Mos-Custom-SoH/releases/download/v0.5.0-beta.1/SHA256SUMS.txt) · [Beta.1 release](https://github.com/bearnrina/Mos-Custom-SoH/releases/tag/v0.5.0-beta.1)
 
-The other files on main are historical.
+![Link lunges at a leaping Stalfos on the grass of Hyrule Field](docs/images/hyrule-field-duel.jpg)
 
-Mo's Custom Ship of Harkinian is an independent fan customization of [Ship of Harkinian](https://www.shipofharkinian.com/), based on [Shipwright](https://github.com/HarbourMasters/Shipwright) 9.2.3 and later contributions. It adds ways to change the adventure while keeping the familiar game and its native modes. Harbour Masters does not issue this build.
+*An Adult Link encounter in Hyrule Field. Some captures use optional graphics packs, including OoT Reloaded and Alternate Skies. [Gallery and capture notes](docs/SCREENSHOTS.md)*
 
-Explore the expanded fishing and fish trading options, including the Hylian Loach Hunt. Owl Flyaway Rupee starts enabled.
+## About Mo's Custom SoH
 
-## Choose your game
+How much of Hyrule do you want to know by heart? Keep the familiar route through *Ocarina of Time* and change who guards it. Leave every enemy in place and see where the roads take you. Or start a quiet file with a fishing quest and no shuffled rewards.
 
-Play Normal, Master Quest, Randomizer, or Boss Rush. You can open a supported legacy Local Dungeon file. Alternatively, create a Shuffle Mode file. In Shuffle Mode, choose the options you want before generating the seed.
+Mo's Custom SoH is an independent Windows beta build of [Ship of Harkinian](https://www.shipofharkinian.com/). Normal, Master Quest, Randomizer and Boss Rush are still available. **Shuffle Mode** lets you make a different set of choices for each new file.
 
-- Local Item Shuffle redistributes eligible rewards. Local Enemy Shuffle selects regional encounters with compatibility checks and authored fallbacks.
-- Local World Shuffle changes supported connections. Skulltula Shuffle changes when eligible encounters appear.
-- Pick Original, Master Quest or a Mixed dungeon layout when your game data supports it.
-- Enable Gregforce Quest for an optional adventure with its own progression. You can also select Bank Hylia and Custom Shop Items.
-- Review the seed before accepting it. Settings and assignments stay with the file. A rating is guidance, not a guarantee that every player can complete a seed.
+[Install](docs/INSTALLATION.md) · [Update safely](docs/UPGRADING.md) · [All features](docs/FEATURES.md) · [FAQ](docs/FAQ.md) · [Version history](CHANGELOG.md)
 
-Mo’s Features brings together gameplay, controls, interface and difficulty options. Automatic Shuffle protection applies while a Shuffle save is active. The old Seed Spoiler Protection option has been removed.
+## Shuffle Mode
 
-## Start playing
+![Shuffle Mode settings with Local World Shuffle highlighted](docs/images/local-world-settings.jpg)
 
-Extract the entire Windows x64 ZIP from [Releases](https://github.com/bearnrina/Mos-Custom-SoH/releases) into a fresh writable folder. Keep assets, soh.exe and soh.o2r together. Launch soh.exe to generate game archives from your own supported ROMs, or supply your compatible oot.o2r and/or oot-mq.o2r. Mixed needs both. No ROM or extracted game archive is included. See [Installation and upgrades](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/INSTALL.md).
+Choose an empty slot and scroll through the settings. Try **Local Enemy Shuffle** on its own first if you want to learn the new encounters without having to hunt for your equipment.
 
-Run soh.exe and configure controls. Escape opens the menu with default bindings. Back up the whole installation before upgrading. Supported older saves retain their own rules. Do not edit a rejected save or overwrite your only copy. Optional texture and audio packs are separate. Test a clean setup before enabling them.
+- **Local Item Shuffle** moves eligible rewards within their regions. **Custom Shop Items** adds equipment and backup purchases when Local Item is on.
+- **Local Enemy Shuffle** draws from regional encounters. Different parts of Hyrule Field can be dangerous at different times.
+- **Local World Shuffle** changes supported connections between areas. Check the return route when you arrive.
+- **Skulltula Shuffle** gives eligible nighttime Gold Skulltulas a dawn or dusk window.
+- Choose **Original**, **Master Quest** or **Mixed** dungeon layouts. Mixed needs both game archives.
+- Add **Bank Hylia**, **Gregforce Quest** or **Hylian Loach Hunt** when you create the file.
 
-## Plan your file
+Generate a seed and review its rating before naming the file. **Standard** expects no tricks, **Tricky** may need advanced techniques and **Glitches Required** may call for minor glitches. You can decline and try again. Once you create the file, its rules and assignments stay with it.
 
-Start with [Features](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/FEATURES.md) for preset differences, shop requirements, wallet limits and quest options. For a familiar pace with fewer interruptions, try Mo's OG+. Nostalgia+ keeps story scenes. Vanilla+ starts with three hearts. Custom Settings can reset audio and cosmetics, so back up your preferences first.
+[Seed review, wallet rules and play restrictions](docs/SHUFFLE-MODE.md)
 
-Follow [Upgrade](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/UPGRADE.md) before moving saves. See [Troubleshooting](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/TROUBLESHOOTING.md) for startup, input and performance help.
+## Two optional quests
 
-Read [the changelog](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/CHANGELOG.md), [release notes](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/RELEASE-NOTES.md), [known issues](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/KNOWN-ISSUES.md) and [credits and licenses](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/CREDITS.md). This project includes separately licensed components. No blanket license is asserted for game content or third-party mods.
+### Gregforce Quest
 
-Report problems in [GitHub Issues](https://github.com/bearnrina/Mos-Custom-SoH/issues). Include version, mode, layout, enabled options, reproduction steps and expected versus actual results. Remove personal paths, accounts and spoilers. Never upload game data, credentials or private saves.
+![Greg the Green Rupee wears a black top hat with a gold band](docs/images/greg-the-green-rupee.jpg)
 
-Developers can follow BUILD.md in the matching source tag to compile the Windows x64 release.
+Meet **Greg the Green Rupee**. His memories are missing, and the Triforce of Courage needs restoring. Listen to his stories, check your progress and bring him the fragments you find. Gregforce is built in.
 
-### Mandatory Windows release qualification
+### Hylian Loach Hunt
 
-For every public release, run the tagged build-support/Package.py procedure and verify the finished ZIP against the reviewed extraction inventory in build-support/extractor-files.json. Require assets/config.yml and every supported version folder. Check every definition’s SHA-256, safe unique paths, exact membership and ZIP integrity. Exclude ROMs, generated game archives, private resources and personal data.
+![The fisherman offers a choice between Hylian Loach Hunt and other conversation options](docs/images/pond-conversation.jpg)
 
-Before publication, extract that ZIP into a new writable folder with no game archives, saves, settings or mods. Launch soh.exe without arguments. Use the native generation prompt and file chooser with a supported, locally owned ROM. Generate both Original and Master Quest archives, verify integrity, restart and confirm recognition and active gameplay for both layouts. Record the results. Block release if any step fails. Repeat from a fresh signed-out download after publication. Existing-archive startup alone cannot qualify a release.
+Visit the fisherman as Child Link with an empty bottle. Five rare loaches appear at different hours. A splash can send one racing for deeper water. Keep track of what you’ve seen and what you’ve delivered.
+
+[Quest guide and fishing economy](docs/QUESTS.md)
+
+## Custom items and equipment
+
+![The purple plume of Roc’s Feather on the Kokiri Shop shelf](docs/images/rocs-feather.jpg)
+
+Equip **Roc’s Feather** to jump on command at either age. Budget for a Bombchu Bag, Fishing Pole, Tycoon Wallet, area Key Rings or the Skeleton Key. With **Bank Hylia**, childhood deposits can earn interest before you return as an adult.
+
+[Shop prices, wallet requirements and spare keys](docs/ITEMS.md)
+
+## Expanded Hyrule
+
+![A Giant Hylian Loach swims above the lakebed near a submerged tree stump](docs/images/giant-hylian-loach.jpg)
+
+The **Giant Hylian Loach** patrols Lake Hylia. It’s wildlife, separate from the five hunt specimens. Watch the shallows elsewhere for smaller fish. Some catches can be named, and a familiar face may turn up in the Fishing Pond years later.
+
+Look up on land, too. A departing owl can drop a purple rupee. With **Breakable Arrow Signs**, a spin attack can knock a sign off its post. [See the sign before and after](docs/SCREENSHOTS.md).
+
+## Mo’s Features
+
+Press **Escape** and open **Enhancements → Mo’s Features**. Player and Enemy Options change movement and combat. Death Consequences, Equipment, Item Drops and Healing Items change how far your supplies go. World Options adjust time and lighting. Interface and Audio Options let you change what you see and hear.
+
+Start with [Mo’s presets](docs/PRESETS.md) or [choose individual settings](docs/FEATURES.md). For C-Up items, D-pad equipment changes, HUD cycling and movement shortcuts, see [Controls](docs/CONTROLS.md).
+
+## Install or update
+
+1. Get the **[Beta.1 Windows ZIP](https://github.com/bearnrina/Mos-Custom-SoH/releases/download/v0.5.0-beta.1/Mos-Custom-SoH-v0.5.0-Beta-Windows-x64.zip)**. The original Beta ZIP had the same name and lacked the extraction files. Verify the checksum above.
+2. Extract everything to a new writable folder. Keep `assets`, `soh.exe` and `soh.o2r` together.
+3. Run `soh.exe`, choose **Yes** and select your own supported, uncompressed ROM. Alternatively, supply compatible `oot.o2r` or `oot-mq.o2r` files beside the executable. No ROMs or generated game archives are included.
+4. Restart, check **Settings → Controls**, then choose a file. The title still reads **v0.5.0 Beta — Local Shuffle Edition**. Beta.1 corrected packaging only.
+
+**Updating?** Close the game and back up the entire old folder. Test the fresh installation first, then transfer copies of saves and settings in stages. Keep the original intact. [First launch](docs/INSTALLATION.md) · [Save compatibility](docs/UPGRADING.md)
+
+## Beta limitations and feedback
+
+The first pause and some saves may take longer. Terrain can put owl drops out of reach. Seed ratings can’t guarantee completion. Read [Known limitations](docs/KNOWN-LIMITATIONS.md) and [Troubleshooting](docs/TROUBLESHOOTING.md).
+
+Send suggestions or reproducible bugs to [GitHub Issues](https://github.com/bearnrina/Mos-Custom-SoH/issues). Include the version, mode, layout, options, steps, expected result and what happened. Remove personal details and spoilers. Keep game data and private saves off public reports.
+
+## Player guides
+
+[Quests](docs/QUESTS.md) · [Items](docs/ITEMS.md) · [Shuffle Mode](docs/SHUFFLE-MODE.md) · [Controls](docs/CONTROLS.md) · [Presets](docs/PRESETS.md) · [FAQ](docs/FAQ.md) · [Known limitations](docs/KNOWN-LIMITATIONS.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Credits](docs/CREDITS.md)
+
+## Credits and source
+
+Thanks to Harbour Masters, the [Shipwright](https://github.com/HarbourMasters/Shipwright) contributors, the Ocarina of Time decompilation and Randomizer communities, libultraship, Torch and Fast3D. **BIG ANTMO** created Gregforce and **SITTON76** created its assets. This fan customization builds on Shipwright 9.2.3 and later contributions. Harbour Masters does not issue this build.
+
+[Release credits and notices](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/CREDITS.md) · [Matching source](https://github.com/bearnrina/Mos-Custom-SoH/tree/v0.5.0-beta.1) · [Build instructions](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/BUILD.md)
+
+Use the tag above to build Beta.1. The source on `main` is historical. Keep the complete Notices folder with the build. Game material and third-party work retain their respective rights.
+
+[Windows release qualification](docs/BUILDING.md) · [Release notes](RELEASE-NOTES.md)

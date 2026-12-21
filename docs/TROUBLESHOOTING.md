@@ -1,12 +1,19 @@
 # Troubleshooting
 
-| Symptom | What to check |
+[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md)
+
+| Symptom | What to try |
 | --- | --- |
-| The application will not start | Extract the complete Windows x64 ZIP and run `soh.exe` from the extracted writable folder. Verify the archive checksum and the included `logs` folder. |
-| Missing game data | Put a supported player-supplied `oot.o2r` or `oot-mq.o2r` beside the executable or follow the extractor prompts. Keep the included `soh.o2r` in place. |
-| Game archive rejected or layout unavailable | Recheck the supported game data and Original/Master Quest archive names. Regenerate the necessary archive from your supported ROM through setup. |
-| Controller does not respond | Connect it before launch, select and map it in the controller settings, then test ordinary gameplay inputs. A menu chord must be assigned separately. |
-| SoH menu shortcut was lost | Try Escape or the assigned chord. Use Ctrl+Shift+F12 for shortcut recovery at the title screen or File Select. Seed Spoiler Protection blocks ordinary menu recovery during active gameplay. |
-| A mod changes or breaks the display | Test with a clean extracted copy first. Reintroduce compatible mods one at a time. Optional texture and animation mods ship separately. |
-| Initial startup or pause hitches | A first-use hitch is a known limitation. Compare later openings and report repeatable freezes with the renderer, layout, mode and scene. |
-| Settings appear unexpected | Check the last applied preset and active protections. Compare against a fresh profile and preserve your current configuration before replacing any settings. |
+| First launch or missing extraction files | The generation prompt is expected without game archives. Use your own supported ROM or existing compatible archives. If assets are missing, extract the entire corrected ZIP again. Keep assets/config.yml and all version subfolders beside soh.exe as described in [Install](INSTALLATION.md). |
+| Controller missing or mapped incorrectly | Connect it before starting. Check Windows device detection, then Settings → Controls. Select the intended port and rebind buttons and sticks. Compare with a fresh profile before replacing your backup. |
+| Blank screen or graphics error | Update the graphics driver. Test a fresh folder with default window settings and no texture packs. If the menu opens, try a supported alternative graphics backend. |
+| Silent or unexpected audio | Check Windows output and volume, in-game volume and audio device. Restart with stock resources. The default Gregforce cue is Enter Zelda. |
+| Missing animation or mod conflict | Check pack compatibility and enable one pack at a time after a clean restart. Some optional moves need external animations. |
+| Missing file or quest choice | Confirm the Save directory, layout archives and File Select visibility settings. Restore a separate backup copy using [Upgrade](UPGRADING.md). Never regenerate a seed to repair a file. |
+| Developer windows close | Shuffle gameplay restricts cheats and related tools automatically. Check outside that save. |
+| Long pause or save | Allow the operation to finish. Try a local drive with free space and no mods. Note the delay and whether it repeats. |
+
+Report reproducible problems through [GitHub Issues](https://github.com/bearnrina/Mos-Custom-SoH/issues). Include product and Windows versions, graphics backend, mode, seed and options if relevant, layout, Link’s age, location, mods, steps, expected result and what happened. Include relevant redacted log excerpts if available. Keep credentials, personal paths, game data and private files out of reports.
+
+
+[Home](../README.md) · [Feature reference](FEATURES.md) · [FAQ](FAQ.md)

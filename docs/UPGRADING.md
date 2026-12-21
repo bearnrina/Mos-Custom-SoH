@@ -1,12 +1,20 @@
-# Upgrade or transfer an existing installation
+# Updating without risking your saves
 
-1. Close the game and back up the entire old installation, or at least its `Save` folder, `shipofharkinian.json`, window preferences, exported presets, mods and user-supplied game archives.
-2. Extract the new release beside the old installation in its own writable folder. Use the new executable, its matching `soh.o2r`, extraction descriptions and controller database as a set.
-3. Add compatible copies of `oot.o2r` and/or `oot-mq.o2r`, then verify startup. If the game rejects an archive, use the [supported setup workflow](INSTALLATION.md) to regenerate it from your own supported ROM.
-4. With both games closed, copy only the backed-up saves you want to test into the new `Save` folder. Check the quest, layout, progression and inventory before continuing. Keep imported saves separate from your only originals.
-5. Keep a clean test profile available. For an older Mo installation, you can try transferring a copy of its settings after clean startup. Check controls, menu shortcuts, graphics and protections afterward. For an upstream installation, reapplying settings individually is safer when crossing versions.
-6. Add optional compatible mods one at a time. Keep a clean comparison folder to isolate conflicts.
+[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md)
 
-The release retains supported historical Shuffle readers, including Enemy Rules 84 saves, and preserves locked assignments on load and native File Select copy. Save support was tested with representative fixtures. Compatibility with every upstream version, fork or mod setup remains unverified.
+**From v0.5.0 Beta.** A working installation can stay as it is. Beta.1 uses the same executable, resources and save rules. Use the corrected download if you need extraction. Keep the old folder as a fallback.
 
-For rollback, close the game and return to the backed-up installation with its matching files and original saves. Preserve the newer saves separately if you've continued playing.
+**From v0.4.0 Beta or an older supported file.** Try a separate copy first. A file that fails validation needs individual review. Keep its original files together and stop before writing changes.
+
+## Transfer checklist
+
+1. Close the old game. Back up its entire folder, including `Save`, `shipofharkinian.json`, `imgui.ini`, presets, mods and game archives. Keep the original installation intact.
+2. Extract the new ZIP elsewhere. Copy the same compatible game archives beside the new executable. Mixed files need both. Follow [Install](INSTALLATION.md) and verify File Select with fresh settings and no mods. Close the game.
+3. Copy your backed-up Save folder into the fresh installation. Keep both games closed while copying. Avoid merging occupied slots. Check file names, quest, dungeon layout, seed, inventory, bank and quest progress before playing on.
+4. Test copies of the old settings and controller profile separately. Check button assignments and stick response. The game can fill in missing stick defaults and switch an unavailable overlay font to Press Start 2P. Restore optional packs one at a time.
+5. Save on a disposable copy, restart and check progress. Retain the old installation until satisfied. If anything changes unexpectedly, stop and use your original folder with its original saves.
+
+Supported historical files should keep their saved assignments, collected rewards, ratings and locked rules. No manual conversion or seed regeneration is needed. New Game Over protections cannot restore previously lost items. Keep affected files for individual review. Compatibility with every old mod, modified save or downgrade has not been established.
+
+
+[Home](../README.md) · [Feature reference](FEATURES.md) · [FAQ](FAQ.md)

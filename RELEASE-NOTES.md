@@ -1,26 +1,34 @@
-# Mo's Custom SoH v1.1
+# Mo's Custom SoH v0.5.0 Beta.1 — Windows Extraction Fix
 
-An independent custom Windows build of Ship of Harkinian, based on upstream 9.2.3. Mo's release version is separate from the upstream engine version.
+[Home](README.md) · [Features](docs/FEATURES.md) · [Gallery](docs/SCREENSHOTS.md) · [Install](docs/INSTALLATION.md) · [Release Notes](docs/releases/index.md) · [Announcements](docs/ANNOUNCEMENTS.md) · [Development History](docs/DEVELOPMENT-HISTORY.md)
 
-## Highlights
+**[Download Windows x64 ZIP](https://github.com/bearnrina/Mos-Custom-SoH/releases/download/v0.5.0-beta.1/Mos-Custom-SoH-v0.5.0-Beta-Windows-x64.zip)** · [SHA256SUMS.txt](https://github.com/bearnrina/Mos-Custom-SoH/releases/download/v0.5.0-beta.1/SHA256SUMS.txt) · [Beta.1 release](https://github.com/bearnrina/Mos-Custom-SoH/releases/tag/v0.5.0-beta.1)
 
-- Local Item Shuffle is now a selectable game mode with Start, Generate New Seed, and Review Seed menus styled to match the existing quest screens.
-- Seed review uses four ratings: Standard, Tricky, Glitches Required, and Unverified. No returns to the shuffle menu so you can regenerate. Unverified seeds may be unbeatable or require advanced glitches.
-- Upgrade families progress sequentially, including scales, strength, wallets, weapon capacities, and Hookshot/Longshot. Existing inventory is not changed retroactively.
-- Chest-opening music plays during generation. Rating fanfares are Obtain Heart Container (Standard), Obtain Item (Tricky), Enter Zelda (Glitches Required), and Obtain Small Item (Unverified).
-- The shuffle subtitle matches the displayed logo resolution. The old Local Dungeon Item Shuffle checkbox has been removed.
-- Mo's Custom Controls combines C-Up equipping, D-pad equipment controls, and relocated Navi/first-person controls.
-- Optional assets are detected: standard Navi text works without the icon mod; MM Jump Flips is disabled without its animations; Roc's Feather works without HD artwork.
-- Mo's OG+, Nostalgia+, and Vanilla+ built-in presets have been updated to the author's tested settings.
-- Speed modifiers include climbing, block pushing, and crawling. Gossip-stone dialogue, age-restricted chest messages, and custom menu wording have been revised.
-- Breakable arrow signs are packaged as a standalone mod.
+**If you saw “Extractor assets not found,” download the ZIP from this release.** The original Beta and Beta.1 use the same filename. Check the release label and checksum.
 
-## Downloads and updating
+## What Beta.1 fixes
 
-The Windows x64 download contains the current tested Release executable, engine archive, extraction descriptions, notices, and standalone arrow-sign mod. The source download includes current customized libultraship and Torch source trees without Git history.
+The Windows package now includes the complete `assets` folder for Original and Master Quest extraction. The packager checks the definitions, and the guides explain how to generate both archives. You can start with your own supported ROM without installing another port first.
 
-Close the game and back up existing saves/configuration before updating. Extract into a new writable folder first. Supply your own supported game archive or use the extractor with your own legally acquired supported ROM. Never redistribute those game files.
+The game still displays **v0.5.0 Beta — Local Shuffle Edition**. The executable, `soh.o2r`, gameplay, saves, settings and Shuffle seeds are unchanged from the [original Beta](https://github.com/bearnrina/Mos-Custom-SoH/releases/tag/v0.5.0-beta). A working Beta installation can stay in place.
 
-No ROM, extracted oot.o2r/oot-mq.o2r, save, personal configuration, temporary preset, or optional animation/icon/feather archive is included.
+## What you can play
 
-The author has tested the current Release build in-game. The exported source has not received a separate clean build, and the author confirmed that this packaged Windows download passed its fresh-folder test.
+The original v0.5.0 Beta added **Hylian Loach Hunt**, more aquatic wildlife, a Giant Hylian Loach, fish trading and returning Pond visitors. It changed diving and drawbridge rewards, raised shop barriers, added Owl Flyaway Rupee and refined presets, scale progression and Game Over protections. The land speed modifier no longer stacks with swim boosts.
+
+Returning features include Local Item, Enemy and World Shuffle, Skulltula Shuffle, Mixed layouts, custom equipment, Bank Hylia and Gregforce Quest with Greg the Green Rupee.
+
+## Install or update
+
+1. Back up your existing folder. Verify the Windows x64 ZIP against this release’s checksum. Extract it to a fresh writable folder.
+2. Keep `assets`, `soh.exe` and `soh.o2r` together. Launch `soh.exe`, choose **Yes** and select a supported, uncompressed ROM you own. Let extraction finish. For another layout, close the game and drag the second supported dump onto `soh.exe`.
+3. Alternatively, supply compatible `oot.o2r` or `oot-mq.o2r` beside the executable. Mixed requires both. No ROM or generated game archive is included.
+4. Restart and check File Select and Controls. Transfer copies of saves only after a clean start. Keep the original installation and saves.
+
+## Beta limitations
+
+Startup, first pause and some saves can take extra time. Terrain can make owl drops unreachable. Ratings don’t guarantee completion. Earlier lost items aren’t restored. Optional animations and alternate music require compatible resources.
+
+[Installation](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/INSTALL.md) · [Upgrading](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/UPGRADE.md) · [Known issues](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/KNOWN-ISSUES.md) · [Report a problem](https://github.com/bearnrina/Mos-Custom-SoH/issues)
+
+[Full history](CHANGELOG.md) · [Archived v1.1 notes](https://github.com/bearnrina/Mos-Custom-SoH/blob/9a0afc30dd9532a75282d3dcff042a003e8d3974/RELEASE-NOTES.md)

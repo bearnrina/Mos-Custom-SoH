@@ -1,52 +1,107 @@
-# Custom feature reference
+# Mo’s Features and gameplay reference
 
-This page covers Mo's additions and changes. Shipwright also supplies its own controls, cosmetics, fixes and native modes. See [Shuffle Mode](SHUFFLE-MODE.md) for save-locked options and [Presets](PRESETS.md) for curated starting values. Defaults below describe a clean profile before preset application.
+[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md)
 
-## Enhancements → Mo's Features
+**v0.5.0 Beta.1** · Start with **Enhancements → Mo’s Features** unless a different path is shown. Switches can be turned on or off. Some checked entries point to settings elsewhere.
 
-| Group | Setting or system | Behavior and default |
-| --- | --- | --- |
-| Player Options | Mo's Custom Controls | C-Up equip and D-pad equipment cycling. Up opens Navi or first-person view, Left cycles swords, Down cycles boots and Right cycles shields. Sword cycling requires standing still with the weapon put away. Default Off. This mapping takes precedence over conflicting equipment and Navi controls. |
-| Player Options | Faster Swim Boosting | Adjusts repeated swimming boosts. Default Off. |
-| Player Options | Majora's Mask Jump Flip | Optional running-jump animation override. Default Off. Requires separate animation assets. Breakable arrow signs also require their compatible mod, and the optional Navi icon and HD feather artwork have in-game fallbacks. |
-| Player Options | Speed Modifier and Movement Speed Settings | Informational entries. Mo extends the native modifier to climbing, pushing blocks and crawling. Configure movement in **Skips & Speed-ups → Animations**. Crawl Speed ranges from +0 to +8 and starts at +0 before presets. |
-| Enemy Options | Enemy Health | Scales ordinary-enemy health using 50%, 100%, 150%, 200%, 300%, 400% and 500% choices. Default 100%. Boss and miniboss health are separate from this setting. |
-| Enemy Options | Adjust Enemy Speed | Off by default. Enable to expose the 1.00×–2.00× regular enemy and miniboss speed slider. Its configured default is 2.00×. |
-| Enemy Options | Adjust Boss Speed | Off by default. Enable to expose the separate 1.00×–2.00× boss speed slider. Its configured default is 2.00×. |
-| Death Consequences | Lose Rupees on Death, Lose Ammo on Death, Lose Consumables on Death | Optional separate loss rules. Each starts Off in a clean profile. Presets can enable them. |
-| World Options | Stone of Gossip | Allows Gossip Stone hints when Link owns the Stone of Agony. Off by default. |
-| World Options | Breakable Arrow Signs | Spin attacks knock down arrow signs and Zelda's Lullaby repairs them. Default Off. |
-| Equipment | Durable Deku Sticks | Off by default. When enabled, choose 1–10 hits before a stick breaks. Default slider value 1. Takes precedence over Unbreakable Deku Sticks. |
-| Item Drops | Rupee Drops, Ammo Drops, Bundle Drops | Vanilla by default. Each can suppress eligible container drops, enemy drops, or both. These controls apply outside Randomizer and Shuffle Mode. |
-| Healing Items | Heart Drops and Magic Jar Drops | Select the eligible drop sources independently. The menu honors migrated recovery preferences. |
-| Healing Items | Recovery Heart, Red Potion, Blue Potion (Health), Fairy (Bottled/Stray), Fairy Revival, Milk (Per Serving) | Adjust each health recovery amount independently using the item-specific menu. Choices include heart counts and full recovery where supported. Vanilla is the clean default. |
-| Healing Items | Small Magic Jar, Large Magic Jar, Green Potion, Blue Potion (Magic) | Adjust each magic recovery as a portion of the meter. Vanilla is the clean default. |
-| Audio Options | Separate Child/Adult Music | Mo adds age-specific track profiles with Shared fallback in **Enhancements → Audio Editor**. Enable the feature there and choose Music Settings For. Default uses shared music. |
-| Interface Options | Expanded Navi Quest Hints, Cycle HUD with Modifier 2 | Optional expanded hints and HUD cycling. Both default Off. |
-| Interface Options | Give All option enabled for Save Editor | Informational entry for expanded Developer Tools → Save Editor controls. Developer tools remain subject to protection policy. |
+## What belongs to the file?
 
-## Shuffle Mode economy and shop equipment
+| Guide | Systems |
+|---|---|
+| [Shuffle Mode](SHUFFLE-MODE.md) | Nine setup rows, seed creation, ratings, locked rules, dungeon layouts, Skulltulas, rewards and automatic restrictions |
+| [Equipment and economy](ITEMS.md) | Custom Shop Items, all Key Rings, spare keys, progression backups, wallet and bank |
+| [Quests and fishing](QUESTS.md) | Gregforce, Hylian Loach Hunt, wildlife, catch records, trading and Pond visitors |
+| [Presets](PRESETS.md) | Four profiles and the settings they replace |
+| [Controls](CONTROLS.md) | Player Options, button priority, equipment, movement and HUD |
 
-Configure **Custom Shop Items** and **Bank Hylia** at File Select before accepting the seed. The Shop Items section under Mo's Features lists availability; those rows are informational.
+Mo’s Shuffle Mode, bank and quests add file-specific rules. The regional enemy planner uses SoH spawning, and the presets configure both custom and existing SoH features. Native Randomizer, Boss Rush, controller mapping and the editors come from the underlying port.
 
-| System | Player-facing behavior |
-| --- | --- |
-| Bank Hylia | Deposit and withdraw rupees while enabled by the save. |
-| Custom Shop Items and Progression Insurance | Custom stock changes with progression. Eligible protected purchases use the save's insurance history to maintain their progression path. Availability also depends on ownership and prerequisites. |
-| Child's Wallet and Tycoon Wallet | With the requirement active, the Child's Wallet unlocks rupee collection and holds 99. The Market Bazaar offers the 999-capacity Tycoon Wallet for 500 after the Giant's Wallet. |
-| Bombchu Bag | Required for carrying or using Bombchus and for Bombchu Bowling when that progression is active. Bag upgrades increase capacity. |
-| Fishing Pole | The shop label is Fishing Pole. Zora Shop offers it for 200 rupees. Ownership grants Fishing Pond access under this system. |
-| Roc's Feather | Kokiri Shop offers it for 99 rupees. Equip it to jump as either age. |
-| Skeleton Key | Kakariko Bazaar offers it for 999 rupees. It opens supported small-key doors without spending a key. Boss Keys still apply. |
-| Key Rings | Goron Shop offers area-specific rings for 200 rupees. They supply all small keys for the area. Stock and secondary offers follow the shop's progression and cooldown gates. |
-| Spare Key sales | Sell eligible spare keys at the Goron Shop after its key progression gates. Required, consumed, ring-granted or ambiguous legacy keys are excluded from sale eligibility. |
+## Player Options
 
-## Extra Modes, Quality of Life and General
+**Mo’s Custom Controls** moves item assignment to C-Up and equipment cycling to the D-pad. **Faster Swim Boosting** increases the boost from repeated B presses in water. **Majora’s Mask Jump Flip** replaces running jumps with flips when compatible animations are installed. **Speed Modifier** and **Movement Speed Settings** are pointers to the controls listed in the [movement guide](CONTROLS.md).
 
-- **Extra Modes → Randomized Enemy Sizes** is Off by default. **Prevent Size Extremes** defaults On and limits enabled size rolls to approximately 0.65×–1.50×, with tighter limits for some enemies. The native unrestricted sizing option remains available by turning the limit off. Scale Health with Size is a separate setting.
-- **Skips & Speed-ups → Animations** includes Mo's movement adjustments, including **Crawl Speed**. Under **Enhancements → Items → Masks**, Bunny Hood Effect defaults to Vanilla. Its optional effects give faster running or faster running with longer jumps. The enabled speed multiplier ranges from 1.00× to 2.00× in 0.05 increments and defaults to 1.50× once the effect is enabled. A native seed with forced Bunny Hood Effect uses 1.50×. Existing native equipment and compatible QoL settings remain available.
-- **Quality of Life** contains relocated controls and misc features such as Targetable Gold Skulltula, Easy Frame Advancing with Pause, Unrestricted Items and Shield with Two-Handed Weapons.
-- **Settings → General** includes **Popout Menu** and menu shortcuts. Escape is the default keyboard shortcut and the controller chord is initially unassigned. Ctrl+Shift+F12 opens recovery where allowed.
-- **Settings → Presets** includes the four [permanent presets](PRESETS.md). Overlay font selection includes Fipps and the other installed fonts.
-- **Fraud Protection** starts Off. When enabled it hides Cheats and Dev Tools and clears remaining prohibited cheat effects. Debug Mode and retained cheats start Off on a new process; assigned chords can persist. Debug combinations remain configurable through the available developer controls.
-- **Seed Spoiler Protection** starts Off. When enabled it suppresses access to the SoH menu and ordinary recovery during active gameplay. Native pause and the title/File Select menu remain available.
+## Enemy Options
+
+- **Enemy Health** is a dropdown for 50%, 100% (normal), 150%, 200%, 300%, 400% or 500%. It applies when supported regular enemies spawn. Bosses and minibosses are excluded.
+- **Adjust Boss Speed** enables **Boss Speed**. **Adjust Enemy Speed** enables **Enemy Speed** for regular enemies and minibosses. Each slider ranges from 1.00× to 2.00× and starts at 2.00× when first enabled. The separate Boss Rush Hyper Bosses option uses double speed.
+- **Enhancements → Extra Modes → Randomized Enemy Sizes** varies enemy and boss size. **Prevent Size Extremes** starts on and limits rolls to 65–150% with tighter actor-specific limits. Turn it off for the wider range. **Scale Health with Size** separately links regular enemy health to size and excludes bosses.
+- **Enhancements → Difficulty → Starting Hearts** offers 1–5, normally 3, for eligible new files. Existing files, Randomizer and debug saves are excluded.
+
+![A brightly colored Tektite on the rocky slope of Death Mountain](images/death-mountain-tektite.jpg)
+
+*Death Mountain. Local Enemy Shuffle checks whether a replacement can work in the room. An original enemy can still appear.*
+
+Hyrule Field has different regional mixes around the mountain, desert, lake and forest, castle and ranch routes. Child encounters can vary after sunset. Adult daytime ambushes can include Stalfos. At night, watch for different kinds of Bubbles. Rare encounters and dungeon replacements depend on compatible placements. Jump attacks and backflips remain familiar combat moves.
+
+## Death Consequences
+
+All three switches start off and trigger independently at Game Over. A fairy revival skips these penalties.
+
+| Switch | What you lose |
+|---|---|
+| Lose Rupees on Death | Carried rupees including pending changes |
+| Lose Ammo on Death | Bombs, arrows, Deku Seeds and Bombchus |
+| Lose Consumables on Death | Sticks, nuts and ordinary bottle contents, including half milk |
+
+Keep bottles, equipment, capacity upgrades, Magic Beans, Ruto’s Letter, captured Big Poes and protected fish. These safeguards don’t recreate items lost on older files.
+
+## Equipment and Shop Items
+
+**Durable Deku Sticks** enables **Hits Before Breaking**, 1–10 hits, initially 1. It takes priority over Unbreakable Deku Sticks. The seven Shop Items entries describe availability for Roc’s Feather, the Child’s Wallet requirement, Tycoon Wallet, Bombchu Bag requirement, Fishing Pole, Key Rings and Skeleton Key. Configure the file at creation. [Prices and exceptions](ITEMS.md)
+
+### Related SoH equipment controls
+
+Mo’s build groups these existing options under **Enhancements → Extra Modes**. Check availability on your active file.
+
+- **Timeless Equipment** allows cross-age equipment and child use of adult strength upgrades. **Super Tunic** combines tunic effects. **Fireproof Deku Shield** prevents burning. The last two are unavailable in active Shuffle play.
+- With Durable Deku Sticks off, **Deku Sticks** offers Normal, Unbreakable or Unbreakable + Always on Fire.
+- **Bomb Timer Multiplier** ranges from 0.10× to 5.00×. **Hookshot Everything** makes surfaces hookshotable. **Hookshot Reach Multiplier** adjusts range from 1.00× to 5.00×.
+- **Despawn Timers** has separate switches for drops, released fish and released bugs. Each keeps that category from disappearing on its normal timer.
+
+## World Options
+
+| Option | Effect |
+|---|---|
+| Witching Hour Darkness | Darkens outdoor scenes around midnight. |
+| Adjust Day/Night Length | Set Day Length and Night Length independently from 1 to 720 real minutes each. Only affects areas where the clock runs. Each phase initially uses half the previous cycle length, rounded up, normally five minutes. |
+| Stone of Gossip | Carry the Stone of Agony to read Gossip Stone hints. |
+| Owl Flyaway Rupee | On by default. A pellet or arrow can knock one purple rupee loose per eligible departure. |
+| Breakable Arrow Signs | Ordinary sword hits spark. A spin attack knocks down the sign. Play Zelda’s Lullaby or turn the option off to repair it. No extra pack required. |
+
+**Other changes.** The three drawbridge spots share one 50-rupee claim per playthrough. Zora diving costs 20 rupees, with five green rupees on the first round and ten on repeats. These changes have no separate switch.
+
+## Item Drops and Healing Items
+
+For each filter choose **On (Vanilla)**, **Off (Containers)**, **Off (Enemies)** or **Off (All)**. All means both eligible sources. The three Item Drops filters apply outside Randomizer and Shuffle Mode.
+
+| Filter | Pickups affected |
+|---|---|
+| Rupee Drops | Green, blue, red, purple and gold |
+| Ammo Drops | Arrows and Deku Seeds |
+| Bundle Drops | Deku Sticks, Deku Nuts, Bombs and Bombchus |
+| Heart Drops and Magic Jar Drops | Separate source filters under Healing Items. Each explicit selection takes priority over older drop settings. |
+
+**Enhancements → Difficulty → Tree Roll Consumable Drops** gives eligible rolls a 10% chance for a stick bundle and 10% for nuts after you’ve obtained Deku Sticks. Bundle Drops restrictions still apply.
+
+### Recovery amounts
+
+Each row below can use its original effect. Set the health and magic sides of Blue Potion separately.
+
+| Item | Original and alternatives |
+|---|---|
+| Recovery Heart | 1 heart, or 2, 3, 4, 5, 10 or full |
+| Red Potion, Blue Potion (Health), Fairy Revival | Each defaults to full. Choose 1, 2, 3, 4, 5 or 10 hearts instead. |
+| Fairy (Bottled/Stray) | Full bottled or 8 stray by default. Choose 1, 2, 3, 4, 5 or 10 for both. |
+| Milk (Per Serving) | 5 hearts, or 1, 2, 3, 4, 10 or full |
+| Small Magic Jar, Large Magic Jar | 12 and 24 magic respectively, or 10%, 25%, 50%, 75% or full |
+| Green Potion, Blue Potion (Magic) | Full, or 10%, 25%, 50% or 75% of the meter |
+
+## Interface Options and Audio Options
+
+**Expanded Navi Quest Hints** starts each file with an original progression hint and alternates with tips after dialogue closes. Randomizer’s Rando-Relevant Navi Hints stay separate. **Cycle HUD with Modifier 2** steps through normal, counters hidden and counters plus buttons hidden. Overlay text uses Press Start 2P. Outside native Randomizer, tracker updates can combine area changes into fewer saves.
+
+**Separate Child/Adult Music** points to **Enhancements → Audio Editor**. Turn on **Enable Child/Adult Music**, choose **Music Settings For** and set Child or Adult tracks. Shared tracks fill gaps. Leave it off for shared music. [Gregforce fanfare](QUESTS.md)
+
+The Save Editor entry describes a restricted editor capability. It doesn’t grant items. Developer tools and cheats follow the active file’s protections.
+
+[Home](../README.md) · [Feature reference](FEATURES.md) · [FAQ](FAQ.md)

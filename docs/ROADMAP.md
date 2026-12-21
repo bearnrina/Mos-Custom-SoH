@@ -1,8 +1,7 @@
-# Roadmap
+# Released features and earlier plans
 
-- **Qualified beta, pending publication · v0.3.0 Beta, Local Shuffle Edition** — Original and Master Quest layouts with Local Item Shuffle, Local Enemy Shuffle and Skulltula Shuffle.
-- **Future Shuffle Mode development** — Mixed Dungeon Layout, Local World Shuffle, Global World Shuffle, wider curated dungeon encounter variety, and gameplay and interface refinements. These features are planned work.
-- **v1.0.0** — completed Shuffle Mode.
-- **v2.0.0** — future Gregforce Edition.
+[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md)
 
-Local and Global World Shuffle refer to planned world and entrance systems. The canceled custom Global Item Shuffle and Global Enemy Shuffle are outside the roadmap. Native Randomizer remains a supported separate mode. No release dates have been set.
+Mixed Dungeon Layout and Local World Shuffle shipped in v0.4.0 Beta. The [release history](../CHANGELOG.md) records what shipped next. Use the [feature reference](FEATURES.md) to plan a current file.
+
+The [earlier roadmap](https://github.com/bearnrina/Mos-Custom-SoH/blob/9a0afc30dd9532a75282d3dcff042a003e8d3974/docs/ROADMAP.md) records plans from the v0.3.0 period. It does not describe current availability or promise future releases.

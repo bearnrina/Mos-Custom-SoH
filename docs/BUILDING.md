@@ -1,34 +1,14 @@
-# Build on Windows x64
+# Build the Windows release
 
-> These instructions describe the prepared v0.3.0 Beta source. Its matching production snapshot and dependency patches are pending publication.
+[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md)
 
-## Toolchain
+Use the [Beta.1 source](https://github.com/bearnrina/Mos-Custom-SoH/tree/v0.5.0-beta.1) and its [build and packaging instructions](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/BUILD.md). The code on main and its source snapshot notes describe an earlier build. Players can [install the Windows ZIP](INSTALLATION.md) without compiling.
 
-The tested build used Visual Studio 2022 with the Desktop development with C++ workload, MSVC v143 (19.44.35229.0), Windows SDK 10.0.26100.0, CMake 4.4.4, Python 3.13, Git and vcpkg at `9a5dfef5d1a0438a7d24856a85bd60f309d355e9`. Use the Visual Studio 17 2022 generator, x64 platform, Release configuration and `x64-windows-static` triplet.
+## Mandatory Windows release qualification
 
-## Prepare inputs
+For every public release, run the tagged build-support/Package.py procedure and verify the finished ZIP against the reviewed extraction inventory in build-support/extractor-files.json. Require assets/config.yml and every supported version folder. Check every definition’s SHA-256, safe unique paths, exact membership and ZIP integrity. Exclude ROMs, generated game archives, private resources and personal data.
 
-1. Start from the complete release source overlay. Use its libultraship tree, including the local production changes, and its matching Torch tree. See [Dependency revisions](DEPENDENCIES.md).
-2. Restore and install the pinned vcpkg ports. For local/offline reuse, point CMake at the installed packages and the exact FetchContent inputs, and place the pinned stb_image.h under the build directory at _deps/stb/stb_image.h and gamecontrollerdb.txt at the build-directory root.
-3. Use an isolated build directory. Keep dependency source directories under controlled prefixes that the compiler path mapping can cover. For the tested privacy profile, rebuild the vcpkg-patched static SDL2 2.32.10 and Opus 1.6.1 archives with the static CRT and stable vendor source paths. Supply SDL2, SDL2main and Opus via the release override variables. Keep dependency notices with the output.
+Before publication, extract that ZIP into a new writable folder with no game archives, saves, settings or mods. Launch soh.exe without arguments. Use the native generation prompt and file chooser with a supported, locally owned ROM. Generate both Original and Master Quest archives, verify integrity, restart and confirm recognition and active gameplay for both layouts. Record the results. Block release if any step fails. Repeat from a fresh signed-out download after publication. Existing-archive startup alone cannot qualify a release.
 
-Example configure shape using PowerShell variables that you set to your own absolute paths:
 
-```powershell
-cmake -S $Source -B $Build -G "Visual Studio 17 2022" -A x64 `
-  "-DCMAKE_TOOLCHAIN_FILE=$VcpkgToolchain" `
-  "-DVCPKG_TARGET_TRIPLET=x64-windows-static" `
-  "-DVCPKG_INSTALLED_DIR=$VcpkgInstalled" `
-  "-DSOH_RELEASE_PATH_MAP=ON" `
-  "-DSOH_RELEASE_STAGE_ROOT=$ReleaseOutput" `
-  "-DSOH_RELEASE_SDL2_STATIC=$SDL2Static" `
-  "-DSOH_RELEASE_SDL2_MAIN=$SDL2Main" `
-  "-DSOH_RELEASE_OPUS=$Opus"
-cmake --build $Build --config Release --target soh --parallel 2
-```
-
-For a cache-backed run add `SOH_REUSE_LOCAL_DEPENDENCIES=ON`, `FETCHCONTENT_FULLY_DISCONNECTED=ON` and the pinned `FETCHCONTENT_SOURCE_DIR_*` overrides once those inputs are available. The qualification build reused local installed ports, fetched source trees and verified remapped archives. A fresh machine build without those inputs remains unverified. `SOH_SKIP_GIT_METADATA` supports a source export without Git metadata.
-
-## Resources and verification
-
-CMake runs the generated-header and resource preparation steps. The extraction descriptions and the required custom asset inputs and tools are included in the source. For an executable-only reproduction, pair the Release executable with the verified matching `soh.o2r`. For asset work, use the repository's `soh-o2r-packer` and corresponding custom resource and shader inputs. Keep stock game data outside the source and release artifacts. Test in a writable isolated directory with player-supplied compatible data. Check x64 PE version, imports, diagnostic strings, path indicators and runtime startup before using a locally rebuilt executable.
+[Historical v0.3.0 build page](https://github.com/bearnrina/Mos-Custom-SoH/blob/9a0afc30dd9532a75282d3dcff042a003e8d3974/docs/BUILDING.md) · [Home](../README.md)
