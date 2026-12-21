@@ -1,6 +1,8 @@
 # Your first Shuffle Mode file
 
-[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md)
+[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md) · [Walkthroughs & Strategy Guides](WALKTHROUGHS.md)
+
+**Player guides** · [Shuffle Mode strategy](walkthroughs/shuffle.md)
 
 Local means geographic. You can change enemies without moving the rewards, or change the roads without changing either. Normal is the simplest choice if you want the original routes and rewards.
 

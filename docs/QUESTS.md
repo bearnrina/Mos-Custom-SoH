@@ -1,6 +1,8 @@
 # Gregforce and Hylian Loach Hunt
 
-[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md)
+[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md) · [Walkthroughs & Strategy Guides](WALKTHROUGHS.md)
+
+**Player guides** · [Gregforce](walkthroughs/gregforce.md) · [Hylian Loach Hunt](walkthroughs/hunt.md) · [Fishing and aquatic wildlife](walkthroughs/fishing.md)
 
 Enable either quest or both on the [Shuffle Mode screen](SHUFFLE-MODE.md). These choices stay with the file. This guide leaves the solutions, rewards and endings for you to discover.
 

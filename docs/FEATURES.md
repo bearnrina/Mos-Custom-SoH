@@ -1,6 +1,8 @@
 # Mo’s Features and gameplay reference
 
-[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md)
+[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md) · [Walkthroughs & Strategy Guides](WALKTHROUGHS.md)
+
+**Player guides** · [Gregforce](walkthroughs/gregforce.md) · [Hylian Loach Hunt](walkthroughs/hunt.md) · [Fishing and aquatic wildlife](walkthroughs/fishing.md) · [Custom items and equipment](walkthroughs/items.md) · [Bank Hylia](walkthroughs/bank.md) · [Shuffle Mode strategy](walkthroughs/shuffle.md) · [Gameplay enhancements](walkthroughs/gameplay.md) · [Secrets of Hyrule](walkthroughs/secrets.md)
 
 **v0.5.0 Beta.1** · Start with **Enhancements → Mo’s Features** unless a different path is shown. Switches can be turned on or off. Some checked entries point to settings elsewhere.
 

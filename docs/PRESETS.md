@@ -1,6 +1,8 @@
 # Choosing a preset
 
-[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md)
+[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md) · [Walkthroughs & Strategy Guides](WALKTHROUGHS.md)
+
+**Player guides** · [Gameplay enhancements](walkthroughs/gameplay.md)
 
 Open **Settings → Presets**. For a first playthrough with the story intact, try **Mo’s Nostalgia+**. For three starting hearts and normal enemy health, try **Mo’s Vanilla+**. All three gameplay choices include enhancements.
 

@@ -1,6 +1,8 @@
 # Controls and configuration
 
-[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md)
+[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md) · [Walkthroughs & Strategy Guides](WALKTHROUGHS.md)
+
+**Player guides** · [Gameplay enhancements](walkthroughs/gameplay.md)
 
 These are game button names. Map them to your keyboard or controller under **Settings → Controls**. Check the selected port, stick direction, sensitivity and deadzone before changing gameplay options.
 

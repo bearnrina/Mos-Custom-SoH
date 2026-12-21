@@ -1,6 +1,6 @@
 # Mo's Custom Ship of Harkinian
 
-[Home](README.md) · [Features](docs/FEATURES.md) · [Gallery](docs/SCREENSHOTS.md) · [Install](docs/INSTALLATION.md) · [Release Notes](docs/releases/index.md) · [Announcements](docs/ANNOUNCEMENTS.md) · [Development History](docs/DEVELOPMENT-HISTORY.md)
+[Home](README.md) · [Features](docs/FEATURES.md) · [Gallery](docs/SCREENSHOTS.md) · [Install](docs/INSTALLATION.md) · [Release Notes](docs/releases/index.md) · [Announcements](docs/ANNOUNCEMENTS.md) · [Development History](docs/DEVELOPMENT-HISTORY.md) · [Walkthroughs & Strategy Guides](docs/WALKTHROUGHS.md)
 
 **v0.5.0 Beta.1 · Local Shuffle Edition · Windows x64**
 

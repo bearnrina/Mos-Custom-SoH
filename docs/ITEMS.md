@@ -1,6 +1,8 @@
 # Equipment, shops and Bank Hylia
 
-[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md)
+[Home](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md) · [Walkthroughs & Strategy Guides](WALKTHROUGHS.md)
+
+**Player guides** · [Custom items and equipment](walkthroughs/items.md) · [Bank Hylia](walkthroughs/bank.md)
 
 Choose **Local Item Shuffle → On** and **Custom Shop Items → On** before generating a seed. The Shop Items rows under Mo’s Features show file-dependent availability. They don’t change a locked file. Progress, ownership and wallet capacity can all affect a purchase.
 
