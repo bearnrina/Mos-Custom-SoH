@@ -16,8 +16,7 @@ This build is in beta. GitHub lists Beta.1 as the latest release.
 
 Tired of opening a chest hidden in the deepest depths of Hyrule, only to find a green rupee? (Hello, Greg) Or how about stepping foot into the first dungeon and being greeted by Dark Link and an Iron Knuckle? **Shuffle Mode** was created to address the chaotic nature of the current state of *Ocarina of Time* randomization. Items & enemies are shuffled around within their local environments without leaving their regions. Every playthrough is personalized, but areas don't lose what makes them special. 
 
-Mo's Custom SoH is an independent Windows beta build of [Ship of Harkinian](https://www.shipofharkinian.com/). Normal, Master Quest, Randomizer and Boss Rush are still available. **Shuffle Mode** lets you make a different set of choices for each new file.
-
+Mo's Custom SoH is an independent Windows beta build of [Ship of Harkinian](https://www.shipofharkinian.com/). Normal, Master Quest, Randomizer and Boss Rush are still available. **Shuffle Mode** lets you shuffle various parts of the game locally.
 [Install](docs/INSTALLATION.md) · [Update safely](docs/UPGRADING.md) · [All features](docs/FEATURES.md) · [FAQ](docs/FAQ.md) · [Version history](CHANGELOG.md)
 
 ## Shuffle Mode
@@ -65,9 +64,9 @@ Equip **Roc’s Feather** to jump on command at either age. Budget for a Bombchu
 
 ![A Giant Hylian Loach swims above the lakebed near a submerged tree stump](docs/images/giant-hylian-loach.jpg)
 
-The **Giant Hylian Loach** patrols Lake Hylia. It’s wildlife, separate from the five hunt specimens. Watch the shallows elsewhere for smaller fish. Some catches can be named, and a familiar face may turn up in the Fishing Pond years later.
+The **Giant Hylian Loach** lives in the Water Temple and patrols Lake Hylia as a child. Watch the shallows elsewhere for smaller fish. Rare fish can be named if caught, and a familiar face may turn up in the Fishing Pond years later.
 
-Look up on land, too. A departing owl can drop a purple rupee. With **Breakable Arrow Signs**, a spin attack can knock a sign off its post. [See the sign before and after](docs/SCREENSHOTS.md).
+Look up on land, too. A departing owl can drop a purple rupee. With **Breakable Arrow Signs**, arrow-shaped signs can now be cut like normal signs. [See the sign before and after](docs/SCREENSHOTS.md).
 
 ## Mo’s Features
 
@@ -96,7 +95,7 @@ Send suggestions or reproducible bugs to [GitHub Issues](https://github.com/bear
 
 ## Credits and source
 
-Thanks to Harbour Masters, the [Shipwright](https://github.com/HarbourMasters/Shipwright) contributors, the Ocarina of Time decompilation and Randomizer communities, libultraship, Torch and Fast3D. **BIG ANTMO** created Gregforce and **SITTON76** created its assets. This fan customization builds on Shipwright 9.2.3 and later contributions. Harbour Masters does not issue this build.
+Thanks to Harbour Masters, the [Shipwright](https://github.com/HarbourMasters/Shipwright) contributors, the Ocarina of Time decompilation and Randomizer communities, libultraship, Torch and Fast3D. **BIG ANTMO** created Gregforce, Shuffle Mode, & Mo's Features. **SITTON76** created the Gregforce assets, including Greg & fragmented pieces used in summoning Greg and triforce shard models. This fan customization builds on Shipwright 9.2.3 and later contributions. Harbour Masters does not issue this build.
 
 [Release credits and notices](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/CREDITS.md) · [Matching source](https://github.com/bearnrina/Mos-Custom-SoH/tree/v0.5.0-beta.1) · [Build instructions](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/BUILD.md)
 
