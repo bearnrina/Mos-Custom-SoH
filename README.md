@@ -14,7 +14,7 @@ This build is in beta. GitHub lists Beta.1 as the latest release.
 
 ## About Mo's Custom SoH
 
-How much of Hyrule do you want to know by heart? Keep the familiar route through *Ocarina of Time* and change who guards it. Leave every enemy in place and see where the roads take you. Or start a quiet file with a fishing quest and no shuffled rewards.
+Tired of opening a chest hidden in the deepest depths of Hyrule, only to find a green rupee? (Hello, Greg) Or how about stepping foot into the first dungeon and being greeted by Dark Link and an Iron Knuckle? **Shuffle Mode** was created to address the chaotic nature of the current state of *Ocarina of Time* randomization. Items & enemies are shuffled around within their local environments without leaving their regions. Every playthrough is personalized, but areas don't lose what makes them special. 
 
 Mo's Custom SoH is an independent Windows beta build of [Ship of Harkinian](https://www.shipofharkinian.com/). Normal, Master Quest, Randomizer and Boss Rush are still available. **Shuffle Mode** lets you make a different set of choices for each new file.
 
