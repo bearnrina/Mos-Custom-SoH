@@ -95,7 +95,7 @@ Send suggestions or reproducible bugs to [GitHub Issues](https://github.com/bear
 
 ## Credits and source
 
-Thanks to Harbour Masters, the [Shipwright](https://github.com/HarbourMasters/Shipwright) contributors, the Ocarina of Time decompilation and Randomizer communities, libultraship, Torch and Fast3D. **BIG ANTMO** created Gregforce, Shuffle Mode, & Mo's Features. **SITTON76** created the Gregforce assets, including Greg & fragmented pieces used in summoning Greg and triforce shard models. This fan customization builds on Shipwright 9.2.3 and later contributions. Harbour Masters does not issue this build.
+Thanks to Harbour Masters, the [Shipwright](https://github.com/HarbourMasters/Shipwright) contributors, the Ocarina of Time decompilation and Randomizer communities, libultraship, Torch and Fast3D. **BIG ANTMO** created Gregforce, Shuffle Mode, & Mo's Features. **SITTON76** created the Gregforce assets, including Greg the Green Rupee, the fragments used in his summoning, and the triforce fragments. This fan customization builds on Shipwright 9.2.3 and later contributions. Harbour Masters does not issue this build.
 
 [Release credits and notices](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/CREDITS.md) · [Matching source](https://github.com/bearnrina/Mos-Custom-SoH/tree/v0.5.0-beta.1) · [Build instructions](https://github.com/bearnrina/Mos-Custom-SoH/blob/v0.5.0-beta.1/BUILD.md)
 
