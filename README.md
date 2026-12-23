@@ -43,7 +43,7 @@ Generate a seed and review its rating before naming the file. **Standard** expec
 
 ![Greg the Green Rupee wears a black top hat with a gold band](docs/images/greg-the-green-rupee.jpg)
 
-Meet **Greg the Green Rupee**. His memories are missing, and the Triforce of Courage needs restoring. Listen to his stories, check your progress and bring him the fragments you find. Gregforce is built in.
+Meet **Greg the Green Rupee**. Help restore his memories and reunited the Triforce of Courage. Listen to his stories, check your progress and bring him the fragments you find. The Gregforce Quest is activated during Shuffle Mode seed creation.
 
 ### Hylian Loach Hunt
 
