@@ -24,16 +24,16 @@ Mo's Custom SoH is an independent Windows beta build of [Ship of Harkinian](http
 
 ![Shuffle Mode settings with Local World Shuffle highlighted](docs/images/local-world-settings.jpg)
 
-Choose an empty slot and scroll through the settings. Try **Local Enemy Shuffle** on its own first if you want to learn the new encounters without having to hunt for your equipment.
+Choose an empty slot and scroll through the game modes. Find **Local Shuffle Mode** and select desired seed settings. When finished click generate seed to create the file.
 
-- **Local Item Shuffle** moves eligible rewards within their regions. **Custom Shop Items** adds equipment and backup purchases when Local Item is on.
-- **Local Enemy Shuffle** draws from regional encounters. Different parts of Hyrule Field can be dangerous at different times.
-- **Local World Shuffle** changes supported connections between areas. Check the return route when you arrive.
-- **Skulltula Shuffle** gives eligible nighttime Gold Skulltulas a dawn or dusk window.
-- Choose **Original**, **Master Quest** or **Mixed** dungeon layouts. Mixed needs both game archives.
-- Add **Bank Hylia**, **Gregforce Quest** or **Hylian Loach Hunt** when you create the file.
+- **Local Item Shuffle** shuffles eligible rewards within their regions. **Custom Shop Items** adds custom equipment and items to shops when Local Item Shuffle is on.
+- **Local Enemy Shuffle** shuffles enemies within their regions and adds curated enemies in hand picked areas.
+- **Local World Shuffle** shuffles supported connections locally, within their regions.
+- **Skulltula Shuffle** swaps eligible Gold Skulltula's night time window to a dawn or dusk window.
+- Check **Original**, **Master Quest** or **Mixed** dungeon layouts to enable. Mixed needs both game archives.
+- Check **Bank Hylia**, **Gregforce Quest** or **Hylian Loach Hunt** to enable custom quests.
 
-Generate a seed and review its rating before naming the file. **Standard** expects no tricks, **Tricky** may need advanced techniques and **Glitches Required** may call for minor glitches. You can decline and try again. Once you create the file, its rules and assignments stay with it.
+Generate a seed and review its rating before naming the file. **Standard** means no tricks, **Tricky** may need advanced techniques and **Glitches Required** may call for minor glitches. You can decline and try again. Once you create the file, its rules and assignments stay with it.
 
 [Seed review, wallet rules and play restrictions](docs/SHUFFLE-MODE.md)
 
@@ -43,13 +43,13 @@ Generate a seed and review its rating before naming the file. **Standard** expec
 
 ![Greg the Green Rupee wears a black top hat with a gold band](docs/images/greg-the-green-rupee.jpg)
 
-Meet **Greg the Green Rupee**. Help restore his memories and reunited the Triforce of Courage. Listen to his stories, check your progress and bring him the fragments you find. The Gregforce Quest is activated during Shuffle Mode seed creation.
+Meet **Greg the Green Rupee**. Help restore his memories and reunited the Triforce of Courage. Listen to his stories, check your progress, and deliver the fragments to him. The Gregforce Quest is activated during Shuffle Mode seed creation.
 
 ### Hylian Loach Hunt
 
-![The fisherman offers a choice between Hylian Loach Hunt and other conversation options](docs/images/pond-conversation.jpg)
+![The fisherman offers the Hylian Loach Hunt](docs/images/pond-conversation.jpg)
 
-Visit the fisherman as Child Link with an empty bottle. Five rare loaches appear at different hours. A splash can send one racing for deeper water. Keep track of what you’ve seen and what you’ve delivered.
+Visit the fisherman as Child Link to start the Loach Hunt. Five rare loaches appear around Hyrule, and are only active during certain times of the day. A splash can send one racing for deeper water. Talk to the fisherman to keep track of what you’ve seen and delivered.
 
 [Quest guide and fishing economy](docs/QUESTS.md)
 
