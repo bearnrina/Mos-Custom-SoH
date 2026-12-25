@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Features](FEATURES.md) · [Gallery](SCREENSHOTS.md) · [Install](INSTALLATION.md) · [Release Notes](releases/index.md) · [Announcements](ANNOUNCEMENTS.md) · [Development History](DEVELOPMENT-HISTORY.md)
 
-**Retrospective development announcements** · Written December 21, 2026. Dates refer to the work. These stories were written afterward. Original Discord posting dates could not be confirmed.
+**Retrospective development announcements** · Written December 21, 2026. Dates refer to the work. These details were written afterward.
 
 [Current Windows announcement](announcements/current.md) · [Original release records](releases/index.md)
 
