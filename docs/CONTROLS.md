@@ -12,17 +12,17 @@ These are game button names. Map them to your keyboard or controller under **Set
 
 ## Mo’s Custom Controls
 
-Enable this under **Enhancements → Mo’s Features → Player Options**. Leave it off to retain ordinary C-Up camera and Navi behavior.
+Enable under **Enhancements → Mo’s Features → Player Options**. Leave it off to retain ordinary C-Up camera and Navi behavior.
 
 | Input | With Mo’s controls on |
 |---|---|
 | C-Up | Assign and use an item |
 | D-pad Up | Respond to Navi or enter first-person view |
-| D-pad Left | Cycle swords while stationary with the weapon put away |
+| D-pad Left | Cycle swords |
 | D-pad Down | Cycle boots |
 | D-pad Right | Cycle shields |
 
-This mapping takes priority over Equip Items on D-pad, Assignable Tunics and Boots and Answer Navi Prompt with L. Check those settings again if you turn Mo’s controls off. **Interface Options → Cycle HUD with Modifier 2** is independent. Tap Modifier 2 to hide counters, then buttons as well, then restore the HUD.
+This mapping takes priority over Equip Items on D-pad, Assignable Tunics and Boots and Answer Navi Prompt with L. **Interface Options → Cycle HUD with Modifier 2** is independent. Tap Modifier 2 to hide and restore the HUD.
 
 ## Movement
 
@@ -31,9 +31,9 @@ This mapping takes priority over Equip Items on D-pad, Assignable Tunics and Boo
 - **Items → Masks → Bunny Hood Effect** offers vanilla behavior, faster running or faster running with longer jumps. The enabled multiplier ranges from 1.00× to 2.00× in 0.05 steps, normally 1.50×. A Randomizer seed forcing the effect controls its speed.
 - **Mo’s Features → Player Options** includes Faster Swim Boosting. Press B rapidly while swimming. The land multiplier doesn’t stack with it. Majora’s Mask Jump Flip needs the compatible animation pack and a restart. Roc’s Feather uses its assigned item button.
 
-## Existing SoH options
+## Modified/ Relocated SoH options
 
-Under **Enhancements → Quality of Life**, Targetable Gold Skulltula allows targeting, Easy Frame Advancing with Pause advances one frame when you keep Start held on unpause, Unrestricted Items relaxes location rules and Shield with Two-Handed Weapons allows guarding except with Deku Sticks. **Extra Modes → Timeless Equipment** relaxes age limits. Availability depends on the active file.
+Under **Enhancements → Quality of Life**, Targetable Gold Skulltula, Easy Frame Advancing with Pause, Unrestricted Items relaxes location rules, Shield with Two-Handed Weapons allows guarding except with Deku Sticks. **Extra Modes → Timeless Equipment** relaxes age limits. Availability depends on the active file.
 
 Shuffle restrictions apply automatically. Ordinary play needs no developer controls. Restarting clears active cheats and debug mode while retaining configured combinations.
 
