@@ -4,7 +4,7 @@
 
 ## What does Mo’s Custom SoH add?
 
-It builds on Ship of Harkinian with regional shuffling, two optional quests, a bank, new gear, fishing and configurable movement, combat and recovery. [Browse the reference](FEATURES.md).
+It builds on Ship of Harkinian with regional shuffling, two optional quests, a bank, new gear, fishing and custom features. [Browse the reference](FEATURES.md).
 
 ## Can I play ordinary Ocarina of Time?
 
@@ -16,7 +16,7 @@ It’s a separate file choice. Start a Normal file to play without it. An accept
 
 ## How do items and enemies move?
 
-Local Item redistributes eligible rewards regionally. Local Enemy selects compatible encounters for the area. Turn either on independently. World changes routes and Skulltula Shuffle changes timing. [Read about ratings](SHUFFLE-MODE.md).
+Local Item Shuffle redistributes eligible rewards regionally. Local Enemy Shuffle selects compatible encounters for the area. Turn either on independently. World Shuffle changes routes and Skulltula Shuffle changes timing. [Read about ratings](SHUFFLE-MODE.md).
 
 ## Why can’t I collect rupees or switch on the shop?
 
